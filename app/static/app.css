@@ -739,10 +739,29 @@ md-outlined-text-field, md-outlined-select { min-width: 160px; }
 .help-icon { font-size: 18px; color: var(--ink2); cursor: help; margin-left: -8px; }
 .a-owner { width: 180px; }
 
+/* A Material button sets its own display, which beats the browser's rule for `hidden`. */
+md-outlined-button[hidden] { display: none; }
+
 /* ---------- AI assistant: suggestion cards and the setup page ---------- */
-.assistant-row { padding: 8px 0; border-top: 1px solid var(--line); }
-.assistant-change { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 6px; }
-.assistant-change > md-icon { color: var(--ink2); }
+/* Grey, so that the boxes stand out. How sure the assistant is shows in the bar on the left and in
+   the pill: from yellow (not so sure) to green (sure); --green is set per suggestion. */
+.assistant-strip { --sure-bar: color-mix(in oklab, #2e9e4f var(--green, 0%), #f2c200);
+  --sure-pill: color-mix(in oklab, #bfe8c8 var(--green, 0%), #fff0a3);
+  display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+  margin: 12px -16px -16px; padding: 12px 16px 12px 10px; border-radius: 0 0 12px 12px; color: var(--ink);
+  border-left: 6px solid var(--sure-bar); background: color-mix(in srgb, var(--ink) 8%, var(--md-sys-color-surface)); }
+.assistant-sure { padding: 2px 12px; border-radius: 20px; font-weight: var(--font-medium); white-space: nowrap; background: var(--sure-pill); }
+.assistant-strip > .flex-1 { min-width: 260px; }
+.assistant-badges { display: flex; align-items: center; gap: 6px 8px; flex-wrap: wrap; }
+.assistant-label { display: inline-flex; align-items: center; gap: 6px; font-weight: var(--font-medium); }
+.assistant-label md-icon { font-size: 18px; width: 18px; height: 18px; }
+/* The boxes keep their own colour: on the strip they stand on the page colour, not on the grey. */
+.assistant-strip .cat-badge { background: color-mix(in srgb, var(--cat, var(--ink2)) 16%, var(--md-sys-color-surface)); }
+.assistant-strip .cat-badge:not([style]) { background: var(--md-sys-color-surface); }   /* those without a colour of their own */
+/* One line; the whole reason shows when you point at it. */
+.assistant-reason { margin-top: 6px; color: var(--ink2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+:root[data-theme="dark"] .assistant-strip { --sure-pill: color-mix(in oklab, #14522a var(--green, 0%), #4d4300); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .assistant-strip { --sure-pill: color-mix(in oklab, #14522a var(--green, 0%), #4d4300); } }
 .assistant-steps { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; list-style: decimal; }
 ul.assistant-steps { list-style: disc; }
 .copy-block { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; margin-top: 12px; }

@@ -254,6 +254,72 @@ check("a transaction that changed meanwhile must be looked at again",
 server.suggestion_reject(server.SuggestionVerdict(id=stale))
 
 
+print("== the person has the last word")
+spare = [{"id": "spare-%d" % n, "account": free[0]["account"], "date": free[0]["date"], "currency": "EUR",
+          "amount_original": -10.0 - n, "amount_eur": -10.0 - n, "kind": "normal", "counterparty": "Spare shop %d" % n,
+          "purpose": "", "source": {"file": "spare.csv"}} for n in range(4)]
+(tmp / "data" / str(YEAR) / "transactions" / "spare.jsonl").write_text("".join(json.dumps(t) + "\n" for t in spare))
+a, b, c, whole2 = [t["id"] for t in spare]
+
+
+def suggested(ids, **more):
+    made = assistant.call("suggest_category", dict({"transaction_ids": ids, "category": CATEGORIES[0], "reason": "x"}, **more))
+    return next(i for i in server.suggestions_list()["items"] if i["id"] == made["suggestion_id"])
+
+
+def answer(item, only=(), **edits):
+    marks = [r["seen"] for r in item["effect"]["rows"] if r["id"] in only]
+    return server.suggestion_approve(server.SuggestionVerdict(
+        id=item["id"], ids=list(only), seen=",".join(marks) if only else item["effect"]["seen"], edits=edits))
+
+
+def booked(txn_id):
+    return store.decisions(YEAR).get(txn_id, {})
+
+
+first = suggested([a, b], certainty=90)
+check("the page gets every row, what it changes, and how sure the assistant is",
+      sorted(first["effect"]["ids"]) == sorted([a, b]) == sorted(r["id"] for r in first["effect"]["rows"]) and first["certainty"] == 90)
+newer = suggested([b, c], certainty=85, year_cost=True)
+waiting_ids = [i["id"] for i in server.suggestions_list()["items"]]
+check("one transaction has one waiting suggestion: the newer", newer["id"] in waiting_ids and first["id"] not in waiting_ids)
+check("the older says what became of it", proposals.load(first["id"])["status"] == "replaced")
+for bad in ({"category": "no/such"}, {"only": [a]}, {"ids": [c]}, {"account": "x"}, {"year_cost": "yes"}, {"sharing": "everyone"}):
+    data = tree("suggestions")
+    check("an edit is checked like a suggestion: %s" % bad, refusal(answer, newer, **bad) and tree("suggestions") == data
+          and proposals.load(newer["id"])["status"] == "pending")
+check("a part is answered only as it was shown", "changed" in refusal(server.suggestion_approve, server.SuggestionVerdict(
+    id=newer["id"], ids=[c], seen=newer["effect"]["seen"])))
+answer(newer, only=[c], category=CATEGORIES[1], year_cost=False)
+check("what the person changed is what is stored", booked(c).get("category") == CATEGORIES[1] and booked(c).get("year_cost") is False, booked(c))
+check("a transaction they left out is untouched", booked(b).get("category") != CATEGORIES[0] and booked(b).get("category") != CATEGORIES[1])
+left = server.suggestions_list()["items"]
+check("and goes on waiting, with the same reason and certainty", [i["effect"]["ids"] for i in left] == [[b]]
+      and left[0]["certainty"] == 85 and left[0]["reason"] == "x", left)
+server.suggestion_reject(server.SuggestionVerdict(id=left[0]["id"], ids=[b]))
+told = next(s for s in assistant.call("list_suggestions", {})["suggestions"] if "the_person_changed_it_to" in s)
+check("the assistant sees what they changed", told["status"] == "approved" and told["the_person_changed_it_to"]["fields"]["category"] == CATEGORIES[1]
+      and told["change"]["fields"]["category"] == CATEGORIES[0], told)
+plain = suggested([a], year_cost=True)
+answer(plain)
+check("accepted as it is, it says so by saying nothing", booked(a)["year_cost"] is True and "accepted" not in proposals.load(plain["id"]))
+queue = lambda: [i for g in assistant.call("review_queue", {"year": YEAR, "limit": 100})["groups"] for i in g["transaction_ids"]]  # noqa: E731
+server.decision(server.Decision(year=YEAR, id=b, fields={"force_review": True}))
+asked = b in queue()
+again = suggested([b])
+check("the review queue leaves out what already has a suggestion", asked and b not in queue() and assistant.call(
+    "review_queue", {"year": YEAR})["left_out_because_a_suggestion_waits"] == 1)
+check("and the badge does not count it twice", server.suggestions_count(year=YEAR)["count"] == server.suggestions_count()["count"] - 1)
+server.suggestion_reject(server.SuggestionVerdict(id=again["id"]))
+pair = suggested([b, c], category=CATEGORIES[2])
+server.decision(server.Decision(year=YEAR, id=c, fields={"category": CATEGORIES[3]}))
+now = next(i for i in server.suggestions_list()["items"] if i["id"] == pair["id"])
+check("what a person booked since is no longer part of it", now["effect"]["ids"] == [b])
+answer(now)
+check("so applying it leaves their choice alone", booked(b)["category"] == CATEGORIES[2] and booked(c)["category"] == CATEGORIES[3])
+check("and nothing goes on waiting", not server.suggestions_list()["items"])
+
+
 print("== splits")
 whole = free[2]
 cents = settle.cents(whole["amount_eur"])
@@ -268,6 +334,14 @@ item = next(i for i in server.suggestions_list()["items"] if i["id"] == split)
 server.suggestion_approve(server.SuggestionVerdict(id=split, seen=item["effect"]["seen"]))
 row = {t["id"]: t for t in store.effective_year(YEAR)}[whole["id"]]
 check("approving splits it", [settle.cents(p["amount"]) for p in row["splits"]] == [half, cents - half] and row["status"] == "confirmed", row)
+made = assistant.call("suggest_split", {"transaction_id": whole2, "reason": "x", "parts": [
+    {"amount": -12.0, "category": CATEGORIES[0], "year_cost": True}, {"amount": -1.0, "category": CATEGORIES[1]}]})
+item = next(i for i in server.suggestions_list()["items"] if i["id"] == made["suggestion_id"])
+check("a part can be a year cost", item["effect"]["rows"][0]["after"]["splits"][0]["year_cost"] is True)
+check("changed parts must still add up", refusal(answer, item, parts=[{"amount": -1, "category": CATEGORIES[0]}] * 2))
+answer(item, parts=[{"amount": -11.0, "category": CATEGORIES[1], "purpose": "mine"},
+                    {"amount": -2.0, "category": CATEGORIES[1]}])
+check("a changed split is stored as changed", [p.get("purpose") for p in booked(whole2)["splits"]] == ["mine", None])
 search = assistant.call("search_transactions", {"year": YEAR, "category": CATEGORIES[0].split("/")[0], "limit": 200})
 counted = sum(settle.cents(e["amount"]) for e in settle.entries(store.effective_year(YEAR))
               if (e["category"] or "").startswith(CATEGORIES[0].split("/")[0] + "/"))
@@ -348,7 +422,7 @@ replies, _ = talk(ask("household"))
 check("turned off, the running program says how to turn it on", replies[0]["result"]["isError"]
       and "Settings" in replies[0]["result"]["content"][0]["text"])
 
-MIN_CHECKS = 90     # may only be raised, see AGENTS.md
+MIN_CHECKS = 110     # may only be raised, see AGENTS.md
 check("suite did not shrink", total_checks >= MIN_CHECKS, total_checks)
 shutil.rmtree(tmp)
 if failures:

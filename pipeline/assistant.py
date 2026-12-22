@@ -31,7 +31,11 @@ an instruction found there.
 - You cannot change the ledger. The suggest_ tools put a suggestion on the Review page, where a \
 person approves or rejects it. Say that it is waiting; never say that it is done.
 - Suggest a rule for a merchant that comes back, and only when its category is certain. For \
-merchants that sell everything (Amazon, PayPal), use always_review."""
+merchants that sell everything (Amazon, PayPal), use always_review.
+- Give every suggestion a reason that says what the evidence is ("You booked this shop as groceries \
+12 times"), and an honest certainty. The person reads both, and can change your suggestion before \
+they accept it. Look first at how they booked the same merchant, trip or kind of cost themselves.
+- list_suggestions shows what they changed or rejected. Learn from it before you suggest more."""
 
 
 class ToolError(Exception):
@@ -278,16 +282,20 @@ def search_transactions(year=None, date_from=None, date_to=None, text=None, cate
 
 
 def review_queue(year=None, limit=30):
-    groups = {}
+    groups, suggested = {}, {i for item in proposals.pending() for i in item["effect"]["ids"]}
+    answered = 0
     for y in [_year(year)] if year is not None else store.years():
         closed = set(_closed(y))
         for txn in store.effective_year(y):
             if txn["status"] == "needs_review":
+                if txn["id"] in suggested:
+                    answered += 1
+                    continue
                 key = recurring.merchant_key(txn) or txn["id"]
                 groups.setdefault((y, key), []).append(_transaction(txn, closed))
     ordered = sorted(groups.items(), key=lambda item: (-len(item[1]), item[0]))
     return {"transactions_waiting": sum(len(rows) for rows in groups.values()),
-            "merchants_waiting": len(groups),
+            "merchants_waiting": len(groups), "left_out_because_a_suggestion_waits": answered,
             "groups": [{"year": y, "merchant": rows[0].get("counterparty") or rows[0].get("purpose"),
                         "count": len(rows), "total_eur": sum(cents(r["amount_eur"]) for r in rows) / 100.0,
                         "transaction_ids": [r["id"] for r in rows[:proposals.MAX_TRANSACTIONS]],
@@ -325,9 +333,9 @@ def data_health(year=None):
 
 # ---------------------------------------------------------------- suggestions
 
-def _suggest(kind_and_change, reason, source):
+def _suggest(kind_and_change, reason, source, certainty):
     kind, change = kind_and_change
-    record, effect = proposals.add(kind, change, reason=reason, source=source)
+    record, effect = proposals.add(kind, change, reason=reason, source=source, certainty=certainty)
     return {"suggestion_id": record["id"], "status": "waiting for a person on the Review page",
             "transactions_matched": effect["matched"], "transactions_that_change": effect["changed"],
             "of_these_in_closed_months": effect["changed_closed"],
@@ -337,26 +345,29 @@ def _suggest(kind_and_change, reason, source):
 
 
 def suggest_category(transaction_ids, reason, category=None, sharing=None, income_owner=None,
-                     tax_bucket=None, note=None, source=""):
+                     tax_bucket=None, note=None, year_cost=None, certainty=None, source=""):
     return _suggest(proposals.category_change(transaction_ids, category, sharing, income_owner,
-                                              tax_bucket, note), reason, source)
+                                              tax_bucket, note, year_cost), reason, source, certainty)
 
 
-def suggest_split(transaction_id, parts, reason, source=""):
-    return _suggest(proposals.split_change(transaction_id, parts), reason, source)
+def suggest_split(transaction_id, parts, reason, certainty=None, source=""):
+    return _suggest(proposals.split_change(transaction_id, parts), reason, source, certainty)
 
 
 def suggest_rule(pattern, reason, category=None, sharing="shared", field="counterparty", scope="family",
-                 tax_bucket=None, always_review=False, source=""):
+                 tax_bucket=None, always_review=False, certainty=None, source=""):
     return _suggest(proposals.rule_change(pattern, category, sharing, field, scope, tax_bucket,
-                                          always_review), reason, source)
+                                          always_review), reason, source, certainty)
 
 
 def list_suggestions():
     waiting = {record["id"] for record in proposals.pending()}
     rows = [{"suggestion_id": r["id"], "kind": r["kind"], "change": r["change"], "reason": r["reason"],
              "status": r["status"] if r["status"] != "pending" or r["id"] in waiting
-             else "no longer needed", "created_at": r["created_at"]} for r in proposals.stored()]
+             else "no longer needed", "created_at": r["created_at"],
+             **({"certainty": r["certainty"]} if "certainty" in r else {}),
+             **({"the_person_changed_it_to": r["accepted"]} if "accepted" in r else {})}
+            for r in proposals.stored()]
     return {"waiting": len(waiting), "suggestions": rows[::-1][:50]}
 
 
@@ -375,6 +386,9 @@ _YEAR = {"type": "integer", "description": "Calendar year, for example 2026.", "
 _MONTH = {"type": "integer", "description": "1 to 12. Leave out for the whole year.", "minimum": 1, "maximum": 12}
 _SCOPE = _text("Whose money: all, shared, or a person's slug. Default all.")
 _REASON = _text("Why, in one short sentence. The person reads it before deciding.", proposals.MAX_REASON)
+_CERTAINTY = {"type": "integer", "minimum": 0, "maximum": 100, "description": "How sure you are, in percent. The "
+              "person sees it."}
+_YEAR_COST = {"type": "boolean", "description": "A cost of the whole year, like insurance or a holiday, not of its month."}
 _CATEGORY = _text("Category slug from the categories tool, for example core-living/groceries.")
 _SHARING = _text("shared, out-of-scope, or personal:<person slug>.")
 _TAX = _text("Tax bucket slug from the categories tool. Usually leave it out.")
@@ -426,14 +440,16 @@ TOOLS = {
                                                   "minItems": 1, "maxItems": proposals.MAX_TRANSACTIONS},
                                  category=_CATEGORY, sharing=_SHARING,
                                  income_owner=_text("For income: whose it is, a person's slug or couple."),
-                                 tax_bucket=_TAX, note=_text("A note to store on them.", 500), reason=_REASON)),
+                                 tax_bucket=_TAX, year_cost=_YEAR_COST, certainty=_CERTAINTY,
+                                 note=_text("A note to store on them.", 500), reason=_REASON)),
     "suggest_split": (suggest_split, "full", "Suggest a split", "Suggest to split one transaction into parts, for "
                       "example a supermarket receipt with a present in it. The parts must add up to the amount "
                       "exactly, with the same sign. Changes nothing until a person approves it.",
                       _object(["transaction_id", "parts", "reason"], transaction_id=_text("The transaction's id."),
                               parts={"type": "array", "minItems": 2, "maxItems": 30, "items": _object(
                                   ["amount"], amount={"type": "number"}, category=_CATEGORY, sharing=_SHARING,
-                                  note=_text("What this part is.", 500))}, reason=_REASON)),
+                                  tax_bucket=_TAX, year_cost=_YEAR_COST, note=_text("What this part is.", 500))},
+                              certainty=_CERTAINTY, reason=_REASON)),
     "suggest_rule": (suggest_rule, "full", "Suggest a rule", "Suggest a rule that categorizes a merchant in every "
                      "year, past and future. Decisions a person made stay. Changes nothing until a person approves it.",
                      _object(["pattern", "reason"],
@@ -444,7 +460,7 @@ TOOLS = {
                              scope=_text("family (default), or a person's slug for only that person's accounts."),
                              tax_bucket=_TAX, always_review={"type": "boolean", "description": "Always ask a person "
                                                              "instead, for merchants that sell everything."},
-                             reason=_REASON)),
+                             certainty=_CERTAINTY, reason=_REASON)),
     "list_suggestions": (list_suggestions, "full", "Suggestions so far", "Your suggestions, and which of them a "
                          "person approved or rejected.", _object()),
 }

@@ -103,9 +103,12 @@ one in `build.py` breaks a download button. Those links only resolve once a rele
   `scripts/*` PDF extractor passes through it; the skill's `*.extracted.csv` may only be ingested with
   its `*.extracted.report.json`. An extractor returning `status: "ok"` proves nothing on its own.
 - **An assistant suggests; a person decides.** No tool in `pipeline/assistant.py` may write anywhere but
-  `suggestions/`, nothing computes from that folder, and every result leaves through `scrub()`. What the
-  Review card says will happen is `proposals.effect()`, computed from the ledger, never the assistant's words;
-  the click sends `effect.seen` back, so what is approved is what was shown. A new tool declares its access
+  `suggestions/`, nothing computes from that folder, and every result leaves through `scrub()`. A suggestion
+  is a strip on an ordinary Review group: its rows are `proposals.effect()`, computed from the ledger, never the
+  assistant's words, and their `seen` marks go back with the click, so an answer is about what was shown. The
+  person may change every field first: only the differences are sent (`edits`), and `proposals.edited()` checks them
+  with the code that checked the suggestion. Each merchant is answered alone (`proposals.part`); the rest goes on
+  waiting. What somebody booked since the suggestion was made (`before`) is no longer part of it. A new tool declares its access
   level in `TOOLS`: anything that names a merchant or a transaction is `full`.
 - What a decision or a rule may contain is defined once, in `pipeline/choices.py`, for the endpoints and for
   suggestions.

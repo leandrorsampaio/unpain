@@ -334,14 +334,83 @@ print(txn["id"])`], { cwd: PROJECT, env: { ...process.env, FA_ROOT: sandbox }, e
       const categoryNow = () => page.evaluate(async id => (await (await fetch('/api/transactions?year=2026')).json())
         .items.find(t => t.id === id).category, suggested);
       await page.goto(`${baseUrl}/?smoke=assistant#review`, { waitUntil: 'networkidle', timeout: 15000 });
-      const card = page.locator('.assistant-card');
+      const card = page.locator('.assistant-group');
       await card.waitFor({ timeout: 10000 });
-      if (await page.locator('.assistant-card img').count()) throw new Error("the assistant's words became markup");
+      if (await page.locator('.assistant-strip img').count()) throw new Error("the assistant's words became markup");
       if (await categoryNow() === 'core-living/groceries') throw new Error('a suggestion changed the ledger by itself');
       await page.screenshot({ path: path.join(SCREENSHOTS, 'assistant-suggestion.png'), animations: 'disabled' });
-      await card.locator('.assistant-approve').click();
+      await card.locator('.assistant-apply').click();
       await card.waitFor({ state: 'detached', timeout: 10000 });
       if (await categoryNow() !== 'core-living/groceries') throw new Error('approving did not apply the suggestion');
+
+      // The person changes one, leaves a transaction out of another, and rejects a third.
+      const more = spawnSync(PYTHON, ['-B', '-c', `
+import json
+from pipeline import proposals, store
+year = 2026
+closed = {m for m, state in store.months_state(year).items() if state == "closed"}
+rows = [t for t in store.effective_year(year) if t["kind"] == "normal" and t["amount_eur"] < 0 and not t.get("splits")
+        and t["status"] == "needs_review" and t["date"][:7] not in closed]
+if len(rows) < 6:
+    decisions = store.decisions(year)
+    extra = [t for t in store.effective_year(year) if t["kind"] == "normal" and t["amount_eur"] < -5 and not t.get("splits")
+             and t["date"][:7] not in closed and t["id"] not in {r["id"] for r in rows} and t["id"] != "${suggested}"][:6 - len(rows)]
+    for t in extra:
+        decisions[t["id"]] = {"force_review": True}
+    store.save_decisions(year, decisions)
+    rows += extra
+ids = [t["id"] for t in rows[:6]]
+proposals.add(*proposals.category_change(ids[:3], "core-living/groceries", year_cost=True), reason="three of a kind", certainty=88)
+proposals.add(*proposals.category_change(ids[3:4], "core-living/groceries"), reason="one to reject", certainty=81)
+cents = round(rows[4]["amount_eur"] * 100)
+proposals.add(*proposals.split_change(ids[4], [{"amount": (cents + 100) / 100, "category": "core-living/groceries"},
+                                               {"amount": -1, "sharing": "out-of-scope"}]), reason="two things", certainty=90)
+print(json.dumps(ids))`], { cwd: PROJECT, env: { ...process.env, FA_ROOT: sandbox }, encoding: 'utf8' });
+      if (more.status !== 0) throw new Error(more.stderr);
+      const [one, two, , refused, halved] = JSON.parse(more.stdout.trim().split('\n').pop());
+      const stored = () => JSON.parse(fs.readFileSync(path.join(sandbox, 'data', '2026', 'decisions.json'), 'utf8'));
+      await page.goto(`${baseUrl}/?smoke=assistant2#review`, { waitUntil: 'networkidle', timeout: 15000 });
+      const cardOf = id => page.locator(`#g${groupOf[id]}`);
+      let groupOf = {};
+      const settle = async () => {     // which block shows which transaction, after every redraw
+        await page.waitForFunction(() => window._groups && document.querySelector('#review-groups .card'));
+        groupOf = await page.evaluate(() => Object.fromEntries(window._groups.flatMap(([, rows], gi) => rows.map(t => [t.id, gi]))));
+      };
+      const answered = id => page.waitForFunction(x => !window._assistant.some(i => i.effect.ids.includes(x)), id, { timeout: 10000 });
+      const waits = id => page.evaluate(x => window._groups.some(([, rows, item]) => !item && rows.some(t => t.id === x)), id);
+      await page.locator('.assistant-strip').first().waitFor({ timeout: 10000 });
+      await settle();
+      const blocks = await page.evaluate(() => window._groups.flatMap(([, rows]) => rows.map(t => t.id)));
+      if (new Set(blocks).size !== blocks.length) throw new Error('a transaction is in two review blocks');
+      await page.screenshot({ path: path.join(SCREENSHOTS, 'assistant-strip.png'), fullPage: true, animations: 'disabled' });
+      const words = await cardOf(one).locator('.assistant-strip').textContent();
+      if (!/LLM suggested:/.test(words) || !words.includes('three of a kind') || !words.includes('88%')) throw new Error(`the strip says: ${words}`);
+      if (await cardOf(one).locator('.cat-field input').inputValue() !== 'core-living/groceries') throw new Error('the controls do not start with the suggestion');
+      const badgeBefore = Number(await page.locator('#review-badge').textContent());
+      await cardOf(refused).locator('.assistant-reject').click();
+      await answered(refused);
+      await settle();
+      if (!await waits(refused)) throw new Error('a suggestion that was not applied took its transaction with it');
+      if (Number(await page.locator('#review-badge').textContent()) !== badgeBefore) throw new Error('not applying changed how many wait');
+      const together = groupOf[one] === groupOf[two];
+      await cardOf(one).locator('.sharing-field .seg-option').nth(1).click();
+      await cardOf(one).locator('.assistant-apply').click();
+      await answered(one);
+      await settle();
+      const after = stored();
+      if (after[one].category !== 'core-living/groceries' || after[one].year_cost !== true || !after[one].sharing.startsWith('personal:')) {
+        throw new Error(`the changed suggestion was not stored: ${JSON.stringify(after[one])}`);
+      }
+      if (!together && ((after[two] || {}).category || !await cardOf(two).locator('.assistant-strip').count())) {
+        throw new Error('answering one merchant also answered another, or lost its suggestion');
+      }
+      await cardOf(halved).locator('.assistant-change').click();
+      const splitDialog = page.locator('md-dialog.app-dialog:has(#split-rows)');
+      await splitDialog.locator('.s-purpose').first().waitFor({ timeout: 10000 });
+      await splitDialog.locator('.s-purpose').first().evaluate(field => { field.value = 'changed by a person'; });
+      await splitDialog.locator('#s-save').click();
+      await answered(halved);
+      if (stored()[halved].splits[0].purpose !== 'changed by a person') throw new Error('the changed split was not stored');
 
       await page.goto(`${baseUrl}/?smoke=assistant#settings`, { waitUntil: 'networkidle', timeout: 15000 });
       await page.evaluate(() => setSettingsArea('assistant'));

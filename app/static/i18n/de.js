@@ -1204,25 +1204,25 @@ I18N.register('de', {
 
   // ---- AI assistant: suggestion cards and Settings › AI assistant ----
   'AI assistant': 'KI-Assistent',
-  'Suggestion approved.': 'Vorschlag angenommen.',
-  'Suggestion rejected.': 'Vorschlag abgelehnt.',
-  'From your AI assistant': 'Von deinem KI-Assistenten',
-  'Nothing here has changed your data. UnPAIN calculated what each suggestion would do.':
-    'Nichts davon hat deine Daten geändert. UnPAIN hat berechnet, was jeder Vorschlag bewirken würde.',
-  'Categorize {n} transactions': '{n} Buchungen kategorisieren',
-  'Split a transaction': 'Eine Buchung aufteilen',
-  'New rule': 'Neue Regel',
-  'only accounts of {name}': 'nur Konten von {name}',
-  'Counterparty or purpose': 'Empfänger oder Verwendungszweck',
+  'Suggestion applied.': 'Vorschlag übernommen.',
+  'Suggestion not applied.': 'Vorschlag nicht übernommen.',
+  '{n} groups have a suggestion from your AI assistant. It can be wrong, and nothing is booked until you apply it.':
+    '{n} Gruppen haben einen Vorschlag von deinem KI-Assistenten. Er kann sich irren, und nichts wird gebucht, bis du ihn anwendest.',
+  'Tax relevant': 'Steuerrelevant',
+  '+ rule': '+ Regel',
+  'LLM suggested:': 'Vorschlag der KI:',
+  'Reason:': 'Begründung:',
+  'Don’t apply': 'Nicht anwenden',
+  'Change split': 'Aufteilung ändern',
+  '{n}% sure': 'zu {n} % sicher',
+  'The assistant’s own estimate, not a calculation.': 'Die eigene Schätzung des Assistenten, keine Berechnung.',
+  'Now:': 'Jetzt:',
   'Always ask me': 'Immer nachfragen',
-  'It decides {matched} transactions of all years, and {changed} of them change now. It also applies to future ones.':
-    'Sie bestimmt {matched} Buchungen aus allen Jahren, {changed} davon ändern sich jetzt. Sie gilt auch für künftige.',
+  'As a rule for “{pattern}”: it also books future ones.': 'Als Regel für „{pattern}“: Sie bucht auch künftige.',
+  '{n} transactions change in all years.': '{n} Buchungen aus allen Jahren ändern sich.',
   '{n} of the changes are in closed months.': '{n} der Änderungen liegen in abgeschlossenen Monaten.',
   'and {n} more': 'und {n} weitere',
-  'Its reason:': 'Begründung:',
-  'Approve': 'Annehmen',
-  'Reject': 'Ablehnen',
-  'Month is closed. Reopen it to approve this.': 'Der Monat ist abgeschlossen. Öffne ihn wieder, um dies anzunehmen.',
+  'Month is closed. Reopen it to apply this.': 'Der Monat ist abgeschlossen. Öffne ihn wieder, um dies anzuwenden.',
   'what your AI assistant suggested': 'was dein KI-Assistent vorgeschlagen hat',
   'What it may read': 'Was er lesen darf',
   'Connect an AI assistant that you already use, and ask it about your money. It is off until you turn it on.':
@@ -1233,8 +1233,8 @@ I18N.register('de', {
   'An AI assistant cannot read anything.': 'Ein KI-Assistent kann nichts lesen.',
   'It can read totals: income, expenses, categories, settlement, net worth. It sees no merchant and no single transaction.':
     'Er kann Summen lesen: Einnahmen, Ausgaben, Kategorien, Ausgleich, Vermögen. Er sieht keinen Händler und keine einzelne Buchung.',
-  'It can also read transactions, and it can make suggestions. You approve or reject them on the Review page. It never sees IBANs.':
-    'Er kann auch Buchungen lesen und Vorschläge machen. Du nimmst sie auf der Seite „Prüfen“ an oder lehnst sie ab. IBANs sieht er nie.',
+  'It can also read transactions, and it can make suggestions. You apply or change them on the Review page. It never sees IBANs.':
+    'Er kann auch Buchungen lesen und Vorschläge machen. Auf der Seite „Prüfen“ wendest du sie an oder änderst sie. IBANs sieht er nie.',
   'Before you turn it on': 'Bevor du ihn einschaltest',
   'What the assistant reads goes to the company that runs it. UnPAIN itself sends nothing.':
     'Was der Assistent liest, geht an die Firma, die ihn betreibt. UnPAIN selbst sendet nichts.',

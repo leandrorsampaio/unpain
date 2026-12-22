@@ -75,25 +75,37 @@ run only in a browser usually cannot start a program on your computer.
 - "What changed since I closed April?"
 - "Go through my review queue and suggest categories."
 
-UnPAIN does not need to be open for questions. To approve suggestions, open it.
+UnPAIN does not need to be open for questions. To answer suggestions, open it.
 
 ## Suggestions
 
 The assistant cannot change your data. It can only put a suggestion on the **Review** page, for:
 
-- the category or the sharing of certain transactions,
+- the category, sharing, year cost or tax category of certain transactions,
 - a split of one transaction,
 - a rule for a merchant.
 
-Each card shows what will change, before and after. UnPAIN calculates this from your data. It is not
-the description of the assistant. Click **Approve** or **Reject**. A rejected suggestion does not
-come back.
+A suggestion is a strip at the bottom of the group it is about. It starts with **LLM suggested**, and
+says how to book the group, and the reason. The bar on the left and the number show how sure the
+assistant is: yellow is not so sure, green is sure. That number is its own estimate. UnPAIN does not calculate it.
 
-An approved suggestion is the same as your own edit. You can change it later in the same way. Closed
+The fields of the group start with the suggested values. You can:
+
+- click **Apply**, if everything is right,
+- change any field first, and then click **Apply**. UnPAIN books what the fields show.
+- click **Don't apply**. The group stays in the list, and the same suggestion does not return.
+
+Each merchant is answered alone. A rule is answered as a whole, because it also books future
+transactions. If you book a transaction yourself, the suggestion for it disappears.
+
+A transaction has only one suggestion at a time. A newer one takes the place of the older one. The
+assistant can see what you changed, so that its next suggestions can be better.
+
+An applied suggestion is the same as your own edit. You can change it later in the same way. Closed
 months stay locked for categories and splits. A rule also applies to closed months, as all rules do,
-and the card tells you.
+and the strip tells you.
 
-**Read before you approve.** An assistant can be wrong. A payment text can also contain words that
+**Read before you apply.** An assistant can be wrong. A payment text can also contain words that
 try to trick it, because strangers write those texts.
 
 ## If it does not work

@@ -2042,51 +2042,71 @@ def suggestions_list():
 
 
 @app.get("/api/suggestions-count")
-def suggestions_count():
-    return {"count": len(proposals.pending())}
+def suggestions_count(year: int = None):
+    """With a year: only what `/api/review-count` of that year does not already count."""
+    items = proposals.pending()
+    if year is not None:
+        waiting = {t["id"] for t in store.effective_year(year) if t["status"] == "needs_review"}
+        items = [item for item in items if not waiting.intersection(item["effect"]["ids"])]
+    return {"count": len(items)}
 
 
 class SuggestionVerdict(BaseModel):
     id: str
-    seen: str = ""      # effect.seen, as the page showed it
+    ids: list = []      # only these transactions of it; empty means all
+    seen: str = ""      # effect.seen, as the page showed it (of these transactions)
+    edits: dict = {}    # what the person changed before accepting; see proposals.edited
 
 
-def _waiting_suggestion(suggestion_id):
+def _waiting_suggestion(v):
+    """(the whole suggestion, the part of it that is being answered)"""
     try:
-        record = proposals.load(suggestion_id)
+        record = proposals.load(v.id)
     except KeyError:
         raise HTTPException(404, "unknown suggestion") from None
     if record["status"] != "pending":
         raise HTTPException(409, "This suggestion was already answered.")
-    return record
+    try:
+        return record, proposals.part(record, v.ids) if v.ids else record
+    except proposals.Refused as exc:
+        raise HTTPException(400, str(exc)) from None
 
 
 @app.post("/api/suggestion-approve")
 def suggestion_approve(v: SuggestionVerdict):
-    """Do what the page showed, through the same handlers a manual edit uses.
+    """Do what the page showed, or what the person made of it, through the handlers a manual edit uses.
 
     They validate again, refuse closed months and re-run transfer detection. The suggestion is
     marked last: a crash in between leaves it waiting with nothing left to change, and a
     suggestion that changes nothing is not shown.
     """
-    record = _waiting_suggestion(v.id)
+    whole, record = _waiting_suggestion(v)
     effect = proposals.effect(record)
     if not effect["applies"] or effect["seen"] != v.seen:
         raise HTTPException(409, "The data changed since this was shown. Reload the page and look again.")
-    change = record["change"]
+    if record["kind"] == "category":    # never what was booked since the suggestion was made
+        record = proposals.part(record, [row["id"] for row in effect["rows"]])
+    answered, change = record, record["change"]
+    if v.edits:
+        try:
+            change = proposals.edited(record, v.edits)
+        except proposals.Refused as exc:
+            raise HTTPException(400, str(exc)) from None
+        record = dict(record, change=change)
+        effect = proposals.effect(record)
     if record["kind"] == "rule":
         add_rule(RulePayload(**change))
     else:
         decisions_bulk(DecisionsBulk(year=change["year"], items=[
             {"id": txn_id, "fields": fields} for txn_id, fields in proposals.decision_fields(record).items()]))
-    proposals.resolve(v.id, "approved")
+    proposals.answer(whole, answered, "approved", accepted=change if v.edits else None)
     return {"ok": True, "changed": effect["changed"]}
 
 
 @app.post("/api/suggestion-reject")
 def suggestion_reject(v: SuggestionVerdict):
-    _waiting_suggestion(v.id)
-    proposals.resolve(v.id, "rejected")
+    whole, record = _waiting_suggestion(v)
+    proposals.answer(whole, record, "rejected")
     return {"ok": True}
 
 

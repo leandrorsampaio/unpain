@@ -11,6 +11,11 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Added
 
 - **Trade Republic CSV.** The Ingest page reads the transaction export of Trade Republic.
+- **Suggestions of your AI assistant are now part of the review list.** A strip at the bottom of a group says
+  "LLM suggested", what it suggests, and the reason. A bar and a pill show how sure it is, from
+  yellow (not so sure) to green (sure). Click **Apply** or **Don't apply**. The fields of the group start with the suggested values, so
+  you can change one of them first. Each merchant is answered alone.
+- The assistant can suggest year costs and tax categories for parts of a split, and it sees what you changed.
 
 ### Fixed
 

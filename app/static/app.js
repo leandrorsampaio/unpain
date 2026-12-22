@@ -69,8 +69,8 @@ const API_MESSAGES = {
   '/api/rule-update': 'Rule saved.',
   '/api/rule': 'Rule saved.',
   '/api/rule-delete': 'Rule deleted.',
-  '/api/suggestion-approve': 'Suggestion approved.',
-  '/api/suggestion-reject': 'Suggestion rejected.',
+  '/api/suggestion-approve': 'Suggestion applied.',
+  '/api/suggestion-reject': 'Suggestion not applied.',
   '/api/category-add': 'Category added.',
   '/api/category-rename': 'Category renamed.',
   '/api/category-delete': 'Category archived.',
@@ -117,7 +117,7 @@ async function refreshReviewBadge(id, tab, year) {
   const [review, transfers, assistant] = await Promise.all([
     cachedYearData('review-count', `/api/review-count?year=${year}`),
     cachedYearData('transfers-count', `/api/transfers-pending-count?year=${year}`),
-    cachedYearData('assistant-count', '/api/suggestions-count'),
+    cachedYearData('assistant-count', `/api/suggestions-count?year=${year}`),
   ]);
   if (renderIsCurrent(id, tab, year)) setReviewBadge(review.count + transfers.count + assistant.count);
 }
@@ -1309,7 +1309,7 @@ function setAccordion(acc, open) { acc.classList.toggle('open', open); }
 /* ---- tax bucket field ---- : the ONE tax picker (Review, Transactions edit,
    Split rows all use this). Render with taxField(slug); read with readTax(). */
 function taxLabel(slug) {
-  if (!slug) return 'Tax relevant';
+  if (!slug) return T('Tax relevant');
   const b = state.meta.tax_buckets.find(x => x.slug === slug);
   return T('Tax:') + ' ' + (b ? b.name : slug);
 }
@@ -4348,37 +4348,44 @@ function reviewDetailsHtml(txns, gi) {
       ${t.error ? `<span class="chip chip-bad" ${tooltip(t.error)}>${T('Fix:')} ${esc(t.error)}</span>` : ''}
       <span class="shrink-0 font-medium ${t.amount_eur > 0 ? 'text-positive' : 'text-negative'}">${fmt(t.amount_eur)}${t.currency !== 'EUR' ? ` <span class="type-caption" style="color:var(--ink2)">(${t.amount_original} ${t.currency})</span>` : ''}</span>
       <span class="flex-1"></span>
-      ${selectField({ label: T('Bank account'), value: t.account, options: accountChoices(), className: 'stage-acct shrink-0', attrs: `onchange="setReviewAccount('${t.id}', this.value)" ${tooltip(T('Bank account'))}` })}
+      ${t.booked ? `<span class="type-caption">${T('Now:')} ${assistantState(t.before)}</span>` : `${selectField({ label: T('Bank account'), value: t.account, options: accountChoices(), className: 'stage-acct shrink-0', attrs: `onchange="setReviewAccount('${t.id}', this.value)" ${tooltip(T('Bank account'))}` })}
       <div id="act-${gi}-${j}" class="flex items-center gap-2 shrink-0">
         <md-outlined-button onclick="reviewSplit(${gi}, ${j})">${T('Split')}</md-outlined-button>
         <md-outlined-button onclick="reviewOOS(${gi}, ${j})" ${tooltip(T('Mark as out of scope'))}>${T('Out of scope')}</md-outlined-button>
-      </div>
+      </div>`}
     </div>`).join('')}</div>`;
 }
 
-function reviewGroupHtml([key, txns], gi) {
+function reviewGroupHtml([key, txns, suggestion], gi) {
   const total = txns.reduce((a, t) => a + t.amount_eur, 0);
   const isIncome = total > 0;
   const open = window._reviewExpanded.has(key);
-  return `<div class="card p-4 mb-3" id="g${gi}">
+  const start = suggestion ? assistantStart(suggestion, txns)
+    : { tax_bucket: txns[0].tax_bucket, income_owner: txns[0].income_owner, sharing: isIncome ? txns[0].sharing : '' };
+  const names = [...new Set(txns.map(t => t.counterparty || t.purpose || T('(no name)')))];
+  const title = suggestion?.kind === 'rule' && names.length > 1
+    ? `${esc(names.slice(0, 3).join(', '))}${names.length > 3 ? ` ${T('and {n} more', { n: names.length - 3 })}` : ''}` : esc(names[0]);
+  return `<div class="card p-4 mb-3${suggestion ? ' assistant-group' : ''}" id="g${gi}">
       <div class="flex items-center gap-3 flex-wrap">
-        <div class="font-medium type-title">${esc(txns[0].counterparty || txns[0].purpose) || T('(no name)')}</div>
+        <div class="font-medium type-title">${title}</div>
         <span class="chip chip-primary">${txns.length}×</span>
         <span class="type-headline font-medium ${isIncome ? 'text-positive' : 'text-negative'}">${fmt(total)}</span>
-        <div class="ml-auto flex items-center gap-2 flex-wrap">
-          ${yearCostSwitch('yc-' + gi, false)}
-          ${taxField(txns[0].tax_bucket)}
-          ${isIncome
-            ? ownerField('owner-' + gi, txns[0].income_owner, txns[0].account, txns[0].sharing)
-            : sharingOptions('share-' + gi, '')}
-          ${catField('id="cat-' + gi + '"', '')}
-          <md-filled-button onclick="applyGroup(${gi})">${T('Apply')}</md-filled-button>
-        </div>
+        ${suggestion && !assistantUsesControls(suggestion) ? (suggestion.kind === 'split'
+    ? `<md-outlined-button class="ml-auto assistant-change" onclick="changeSuggestedSplit(${gi})">${T('Change split')}</md-outlined-button>` : '')
+    : `<div class="ml-auto flex items-center gap-2 flex-wrap">
+          ${suggestion?.kind === 'rule' ? '' : yearCostSwitch('yc-' + gi, !!start.year_cost)}
+          ${taxField(start.tax_bucket)}
+          ${isIncome && suggestion?.kind !== 'rule'
+            ? ownerField('owner-' + gi, start.income_owner, txns[0].account, start.sharing)
+            : sharingOptions('share-' + gi, start.sharing)}
+          ${catField('id="cat-' + gi + '"', start.category || '')}
+          <md-filled-button onclick="${suggestion ? `answerSuggestion(${gi}, 'approve')` : `applyGroup(${gi})`}">${T('Apply')}</md-filled-button>
+        </div>`}
       </div>
-      <div class="flex items-center gap-2 mt-2">
+      ${suggestion && (suggestion.kind === 'rule' || suggestion.kind === 'split') ? '' : `<div class="flex items-center gap-2 mt-2">
         <span class="chip ${txns[0].matched_rule ? 'chip-good' : 'chip-neutral'}" id="rule-status-${gi}">${txns[0].matched_rule ? T('Rule saved ({rule})', { rule: txns[0].matched_rule }) : T('Rule not saved')}</span>
         <md-filled-button onclick="openRuleModal(${gi})">${T('Save rule')}</md-filled-button>
-      </div>
+      </div>`}
       ${accordion({
         cls: 'acc-compact mt-2',
         attrs: `data-key="${esc(key)}" data-group-index="${gi}" data-rendered="${open ? '1' : '0'}"`,
@@ -4388,6 +4395,7 @@ function reviewGroupHtml([key, txns], gi) {
         bodyHtml: open ? reviewDetailsHtml(txns, gi) : '',
       })}
       <div id="split-area-${gi}"></div>
+      ${suggestion ? assistantStrip(suggestion, txns, gi) : ''}
     </div>`;
 }
 
@@ -4468,78 +4476,137 @@ function transferCard(group) {
 }
 
 /* ---------- suggestions from an AI assistant ----------
-   Cards in Review. What a card says will happen is the server's own calculation (`effect`), never
-   the assistant's description; the assistant's words are shown as its reason and nothing more.
-   `effect.seen` goes back with the click, so an approval is always for what was on the screen. */
+   A strip at the bottom of an ordinary review group: what the assistant suggests, its reason, and
+   Apply or Don't apply. The controls of the group start with the suggested values, so a person can
+   change any of them first; both Apply buttons book what the controls show. Only the difference is
+   sent (`edits`), and the server checks it like the suggestion itself. The transactions come from
+   the server's own calculation (`effect`), never from the assistant's description, and their marks
+   (`seen`) go back with the click, so an answer is always about what was on the screen. */
 function assistantState(view) {
-  if (view.splits.length) {
-    return view.splits.map(p => `${fmt(p.amount)} ${p.category ? catBadge(p.category) : ''} ${shareBadge(p.sharing)}${p.note ? ` <span style="color:var(--ink2)">${esc(p.note)}</span>` : ''}`).join('<br>');
+  if (!view.splits.length) return assistantBadges(view);
+  return view.splits.map(p => `<span class="assistant-badges"><b>${fmt(p.amount)}</b>${assistantBadges(p)}</span>`).join('');
+}
+
+/* One way of booking, in the same coloured boxes as everywhere else in the app. */
+function assistantBadges(view) {
+  const flag = (icon, text, tip = '') => `<span class="cat-badge" ${tip ? tooltip(tip) : ''}><md-icon>${icon}</md-icon>${esc(text)}</span>`;
+  const who = view.income_owner && view.sharing !== 'out-of-scope'
+    ? (view.income_owner === 'couple' ? 'shared' : `personal:${view.income_owner}`) : view.sharing;
+  return [view.category && view.sharing !== 'out-of-scope' ? catBadge(view.category) : '', shareBadge(who),
+    view.tax_bucket ? flag('receipt_long', T('Tax relevant'), taxLabel(view.tax_bucket)) : '',
+    view.year_cost ? flag('calendar_month', T('year cost')) : '',
+    view.note ? `<span>${esc(view.note)}</span>` : ''].join('');
+}
+
+/* The transactions of one strip that are not in the queue (already booked) come as effect rows. */
+function assistantTransaction(row) {
+  return { ...row, ...row.before, id: row.id, booked: true };
+}
+
+/* Every suggestion as review groups: one per merchant, because that is what a person decides about.
+   A rule is one decision, so it is one group. Returns [key, transactions, suggestion]. */
+function assistantGroups(waiting) {
+  const taken = new Set();
+  const groups = [];
+  const byKind = [...window._assistant].sort((a, b) => (a.kind === 'rule') - (b.kind === 'rule'));
+  for (const item of byKind) {
+    const rows = item.effect.rows.filter(row => item.effect.ids.includes(row.id));
+    const shown = new Set(rows.map(row => row.id));
+    const txns = [...rows.map(row => waiting.get(row.id) || assistantTransaction(row)),
+      ...item.effect.ids.filter(id => !shown.has(id) && waiting.has(id)).map(id => waiting.get(id))]
+      .filter(t => !taken.has(t.id));
+    txns.forEach(t => taken.add(t.id));
+    const merchants = {};
+    txns.forEach(t => { const key = item.kind === 'rule' ? '' : groupKey(t); (merchants[key] = merchants[key] || []).push(t); });
+    Object.entries(merchants).forEach(([key, list]) => groups.push([`${key}|${item.id}`, list, item]));
   }
-  const owner = view.income_owner ? ` <span class="chip">${view.income_owner === 'couple' ? T('Both (couple)') : personLabel(view.income_owner)}</span>` : '';
-  return `${catBadge(view.category)} ${shareBadge(view.sharing)}${owner}${view.note ? ` <span style="color:var(--ink2)">${esc(view.note)}</span>` : ''}`;
+  return { groups, taken };
 }
 
-function assistantRow(row) {
-  return `<div class="assistant-row">
-      <div class="flex items-center gap-3 flex-wrap">
-        <span style="color:var(--ink2)">${fmtDate(row.date, true)}</span>
-        <b style="font-variant-numeric:tabular-nums">${fmt(row.amount_eur)}</b>
-        ${transactionLink(row.id, row.counterparty || row.purpose || '—', row.date.slice(0, 4))}
-      </div>
-      <div class="assistant-change"><div>${assistantState(row.before)}</div><md-icon>arrow_forward</md-icon><div>${assistantState(row.after)}</div></div>
-    </div>`;
-}
-
-const RULE_FIELD_LABELS = { counterparty: 'Counterparty', purpose: 'Purpose', any: 'Counterparty or purpose' };
-
-function assistantCard(item) {
-  const { change, effect } = item;
-  let title = item.kind === 'split' ? T('Split a transaction') : T('Categorize {n} transactions', { n: effect.matched });
-  let detail = '';
+/* What the controls of a group start with. */
+function assistantStart(item, txns) {
   if (item.kind === 'rule') {
-    title = T('New rule');
-    const who = change.scope === 'family' ? '' : ` · ${T('only accounts of {name}', { name: personLabel(change.scope) })}`;
-    detail = `<div class="mb-2">${esc(T(RULE_FIELD_LABELS[change.field]))}: <b>“${esc(change.pattern)}”</b>${who} →
-        ${change.action === 'review' ? `<span class="chip">${T('Always ask me')}</span>` : `${catBadge(change.category)} ${shareBadge(change.sharing)}`}</div>
-      <div class="type-body-small mb-2">${T('It decides {matched} transactions of all years, and {changed} of them change now. It also applies to future ones.', { matched: effect.matched, changed: effect.changed })}</div>
-      ${effect.changed_closed ? `<div class="type-body-small mb-2" style="color:var(--on-warn-container)">${T('{n} of the changes are in closed months.', { n: effect.changed_closed })}</div>` : ''}`;
+    return { category: item.change.category || null, sharing: item.change.sharing, tax_bucket: item.change.tax_bucket || null };
   }
-  const more = effect.changed - effect.rows.length;
-  const closed = effect.problem === 'closed';
-  return `<div class="card p-4 mb-3 assistant-card" data-id="${esc(item.id)}" data-seen="${esc(effect.seen)}">
-      <div class="type-title mb-2">${title}</div>
-      ${detail}
-      ${effect.rows.map(assistantRow).join('')}
-      ${more > 0 ? `<div class="type-body-small mt-1" style="color:var(--ink2)">${T('and {n} more', { n: more })}</div>` : ''}
-      ${item.reason ? `<div class="type-body-small mt-3" style="color:var(--ink2)">${T('Its reason:')} “${esc(item.reason)}”</div>` : ''}
-      <div class="flex gap-2 items-center flex-wrap mt-3">
-        <md-filled-button class="assistant-approve" ${closed ? 'disabled' : ''}><md-icon slot="icon">check</md-icon>${T('Approve')}</md-filled-button>
-        <md-outlined-button class="assistant-reject"><md-icon slot="icon">close</md-icon>${T('Reject')}</md-outlined-button>
-        ${closed ? `<span class="type-body-small" style="color:var(--ink2)">${T('Month is closed. Reopen it to approve this.')}</span>` : ''}
+  if (item.kind === 'split') return {};
+  const fields = item.change.fields;
+  const before = item.effect.rows.find(row => row.id === txns[0].id).before;
+  const start = {
+    category: fields.category || null,
+    sharing: fields.sharing || before.sharing || 'shared',
+    tax_bucket: fields.tax_bucket || before.tax_bucket || null,
+    year_cost: fields.year_cost ?? before.year_cost,
+  };
+  if (txns.reduce((sum, t) => sum + cents(t.amount_eur), 0) > 0) {
+    start.income_owner = start.sharing === 'out-of-scope' ? null
+      : fields.income_owner || before.income_owner || accountOwner(txns[0].account);
+    if (start.sharing !== 'out-of-scope') start.sharing = 'shared';   // the owner control knows only these two
+  }
+  return start;
+}
+
+/* A split and "always ask" are not made of the group's controls. */
+function assistantUsesControls(item) { return item.kind !== 'split' && item.change.action !== 'review'; }
+
+function assistantStrip(item, txns, gi) {
+  const { change, effect } = item;
+  const row = effect.rows.find(r => r.id === txns[0].id) || effect.rows[0];
+  const closed = item.kind !== 'rule' && effect.rows.some(r => r.month_closed && txns.some(t => t.id === r.id));
+  const badges = change.action === 'review' ? `<span class="cat-badge"><md-icon>help</md-icon>${T('Always ask me')}</span>`
+    : item.kind === 'rule' ? assistantBadges(change) : assistantState(row.after);
+  const sure = Number.isFinite(item.certainty) ? item.certainty : null;
+  // 60% and below is yellow, 100% is green.
+  const green = Math.max(0, Math.min(100, ((sure ?? 0) - 60) * 2.5));
+  const rule = item.kind !== 'rule' ? '' : `<span class="cat-badge" ${tooltip(esc(`${
+    T('As a rule for “{pattern}”: it also books future ones.', { pattern: change.pattern })}${
+    effect.changed > txns.length ? ` ${T('{n} transactions change in all years.', { n: effect.changed })}` : ''}`))}><md-icon>bookmark_add</md-icon>${T('+ rule')}</span>`;
+  const warning = closed ? T('Month is closed. Reopen it to apply this.')
+    : item.kind === 'rule' && effect.changed_closed ? T('{n} of the changes are in closed months.', { n: effect.changed_closed }) : '';
+  return `<div class="assistant-strip type-body-small" style="--green:${green}%">
+      <div class="flex-1 min-w-0">
+        <div class="assistant-badges"><span class="assistant-label"><md-icon>auto_awesome</md-icon>${T('LLM suggested:')}</span>${badges}${rule}</div>
+        ${item.reason ? `<div class="assistant-reason" ${tooltip(esc(item.reason))}>${T('Reason:')} ${esc(item.reason)}</div>` : ''}
+        ${warning ? `<div><b>${warning}</b></div>` : ''}
       </div>
+      ${sure === null ? '' : `<span class="assistant-sure shrink-0" ${tooltip(T('The assistant’s own estimate, not a calculation.'))}>${T('{n}% sure', { n: sure })}</span>`}
+      <md-filled-button class="assistant-apply" onclick="answerSuggestion(${gi}, 'approve')" ${closed ? 'disabled' : ''}>${T('Apply')}</md-filled-button>
+      <md-outlined-button class="assistant-reject" onclick="answerSuggestion(${gi}, 'reject')">${T('Don’t apply')}</md-outlined-button>
     </div>`;
 }
 
-function assistantReviewSection(items) {
-  if (!items.length) return '';
-  return `<section class="mb-6 assistant-section" onclick="answerSuggestion(event)">
-      <h2 class="type-title-medium mb-1">${T('From your AI assistant')}</h2>
-      <p class="type-body-small mb-3" style="color:var(--ink2)">${T('Nothing here has changed your data. UnPAIN calculated what each suggestion would do.')}</p>
-      ${items.map(assistantCard).join('')}
-    </section>`;
+/* What the person changed on the controls, or null after saying what is missing. */
+function readAssistantEdits(card, item, txns) {
+  if (!assistantUsesControls(item)) return {};
+  const start = assistantStart(item, txns);
+  const now = { category: card.querySelector('.cat-field input').value || null, sharing: readSharingCtx(card),
+    tax_bucket: readTax(card), year_cost: readYearCost(card), income_owner: readOwner(card) };
+  if (!now.category && now.sharing !== 'out-of-scope') { showError(T('Pick a category first.')); return null; }
+  return Object.fromEntries(Object.keys(start).filter(key => now[key] !== start[key]).map(key => [key, now[key]]));
 }
 
-async function answerSuggestion(event) {
-  const button = event.target.closest('.assistant-approve, .assistant-reject');
-  if (!button || button.disabled) return;
-  const card = button.closest('.assistant-card');
+async function answerSuggestion(gi, verdict, parts = null) {
+  const [, txns, item] = window._groups[gi];
+  const card = $(`#g${gi}`);
+  const edits = verdict === 'reject' ? {} : parts ? { parts } : readAssistantEdits(card, item, txns);
+  if (!edits) return;
+  const answer = { id: item.id };
+  if (item.kind === 'category') {     // only this merchant, without what was split or left out one by one
+    answer.ids = txns.map(t => t.id).filter(id => !(window._decided || {})[id]);
+    if (!answer.ids.length) { invalidateYearCache(); render(); return; }
+  }
+  if (verdict === 'approve') {
+    answer.edits = edits;
+    answer.seen = !answer.ids ? item.effect.seen
+      : item.effect.rows.filter(row => answer.ids.includes(row.id)).map(row => row.seen).join(',');
+  }
   card.querySelectorAll('md-filled-button, md-outlined-button').forEach(b => { b.disabled = true; });
-  const verdict = button.classList.contains('assistant-approve') ? 'approve' : 'reject';
-  try {
-    await api(`/api/suggestion-${verdict}`, { id: card.dataset.id, seen: card.dataset.seen });
-  } catch (_) { /* api() has already said why; the fresh list below shows where things stand */ }
-  invalidateYearCache();
+  try { await api(`/api/suggestion-${verdict}`, answer); } catch (_) { invalidateYearCache(); }   // api() has said why
   render();
+}
+
+function changeSuggestedSplit(gi) {
+  const [, [t], item] = window._groups[gi];
+  openSplit(t.id, t.amount_eur, null, { parts: item.change.parts, save: parts => answerSuggestion(gi, 'approve', parts) });
 }
 
 function transfersReviewSection(data) {
@@ -4847,23 +4914,29 @@ async function renderReview(renderId = state.renderId) {
     cachedYearData('assistant', '/api/suggestions'),
   ]);
   if (!renderIsCurrent(renderId, tab, year)) return;
+  window._assistant = assistant.items;
+  const waiting = new Map(items.map(t => [t.id, t]));
   // Only high-confidence suggestions reach the badge. Lower-confidence signals are
   // worth offering and not worth a permanent number on the navigation — a badge that
-  // never reaches zero stops being read (plan Decision 8).
-  setReviewBadge(items.length + transfers.pending + suggestions.counts.high + assistant.items.length);
+  // never reaches zero stops being read (plan Decision 8). An assistant's suggestion counts
+  // only when it is about nothing that waits in the queue anyway.
+  setReviewBadge(items.length + transfers.pending + suggestions.counts.high
+    + assistant.items.filter(i => !i.effect.ids.some(id => waiting.has(id))).length);
   // Both of these wait for a yes or no, so they stand together at the top.
-  const transferSection = assistantReviewSection(assistant.items) + transfersReviewSection(transfers);
-  const suggestionSection = anomalyReviewSection(suggestions);
-  if (!items.length) {
-    $('#main').innerHTML = (transferSection || '') + (suggestionSection || '') ||
-      `<div class="card p-8 text-center" style="color:var(--good)">✓ ${T('Nothing to review.')}</div>`;
+  const top = transfersReviewSection(transfers) + anomalyReviewSection(suggestions);
+  const suggested = assistantGroups(waiting);
+  const groups = {};
+  items.filter(t => !suggested.taken.has(t.id)).forEach(t => (groups[groupKey(t)] = groups[groupKey(t)] || []).push(t));
+  const sorted = [...suggested.groups, ...Object.entries(groups)].sort((a, b) => b[1].length - a[1].length);
+  window._groups = sorted;
+  if (!sorted.length) {
+    $('#main').innerHTML = top || `<div class="card p-8 text-center" style="color:var(--good)">✓ ${T('Nothing to review.')}</div>`;
+    wireAnomalySection();
     return;
   }
-  const groups = {};
-  items.forEach(t => (groups[groupKey(t)] = groups[groupKey(t)] || []).push(t));
-  const sorted = Object.entries(groups).sort((a, b) => b[1].length - a[1].length);
-  window._groups = sorted;
-  $('#main').innerHTML = `${transferSection || ''}${suggestionSection || ''}<div class="mb-4 type-body-small" style="color:var(--ink2)">${T('{items} transactions in {groups} groups. Showing {shown} at a time. Pick a category once per group — “Apply + rule” books everything matching and remembers it forever.', { items: items.length, groups: sorted.length, shown: Math.min(REVIEW_BATCH_SIZE, sorted.length) })}</div>
+  $('#main').innerHTML = `${top}
+    <div class="mb-4 type-body-small" style="color:var(--ink2)">${T('{items} transactions in {groups} groups. Showing {shown} at a time. Pick a category once per group — “Apply + rule” books everything matching and remembers it forever.', { items: items.length, groups: sorted.length, shown: Math.min(REVIEW_BATCH_SIZE, sorted.length) })}
+      ${suggested.groups.length ? T('{n} groups have a suggestion from your AI assistant. It can be wrong, and nothing is booked until you apply it.', { n: suggested.groups.length }) : ''}</div>
     <div id="review-groups" data-rendered="0"></div>
     <div class="flex justify-center mt-4"><md-outlined-button id="review-more" onclick="appendReviewGroups()"></md-outlined-button></div>`;
   for (let batch = Math.max(1, state.reviewBatches); batch > 0; batch--) {
@@ -5112,13 +5185,14 @@ window.deleteNote = function(id) {
   });
 };
 
-function openSplit(id, total, onSaved) {
+/* `suggestion`: start with these parts and hand the result to `save` instead of booking it. */
+function openSplit(id, total, onSaved, suggestion = null) {
   const eventTarget = window.event?.target;
   let uid = 0;
 
   const txn = (window._txns || []).find(t => t.id === id) ||
               (window._groups || []).flatMap(([_, txns]) => txns).find(t => t.id === id);
-  const existingSplits = txn?.splits || [];
+  const existingSplits = suggestion?.parts || txn?.splits || [];
 
   const getRowHtml = (amount = '', purpose = '', note = '', yc = false, tax = '', cat = '', share = 'shared') => {
     uid++;
@@ -5226,7 +5300,8 @@ function openSplit(id, total, onSaved) {
 
     // Fallback category
     const mainCategory = parts.find(p => p.category)?.category || null;
-    
+
+    if (suggestion) { m._close(); await suggestion.save(parts); return; }
     await api('/api/decision', { year: state.year, id, fields: { splits: parts, category: mainCategory, sharing: 'shared' } });
     m._close();
 
@@ -6264,7 +6339,7 @@ async function fillAssistantArea(host) {
   const meaning = {
     off: T('An AI assistant cannot read anything.'),
     totals: T('It can read totals: income, expenses, categories, settlement, net worth. It sees no merchant and no single transaction.'),
-    full: T('It can also read transactions, and it can make suggestions. You approve or reject them on the Review page. It never sees IBANs.'),
+    full: T('It can also read transactions, and it can make suggestions. You apply or change them on the Review page. It never sees IBANs.'),
   };
   const connect = `
     ${setup.move_app_first ? `<div class="mb-4" style="color:var(--on-warn-container)">${T('Move UnPAIN to the Applications folder first, then open it again. From where it is now, the connection would break.')}</div>` : ''}
