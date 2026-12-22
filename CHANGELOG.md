@@ -8,6 +8,31 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+A review of the math. Settlement, totals, tax, and balances were correct and do not change. The
+errors were around them: on one page, in some imports, and in estimates.
+
+### Fixed
+
+- **The Transactions header agrees with the Dashboard.** It counted a split in full, including the
+  parts that are out of scope, and it counted refunds as income. Top purchases had the same error.
+- **A transfer across New Year stays a pair.** Work on one year could release a pair that belongs to
+  the next two years. One leg then counted as an expense or as income.
+- **Transfer matching uses the corrected account.** Two rows corrected onto one account stayed
+  excluded as a transfer.
+- **An amount in the wrong decimal style is refused.** In a decimal-comma file, `12.50` became
+  1250.00 if the file had few such rows. Numbers in Excel cells now arrive unchanged.
+- **A `0,00` in the debit column no longer hides the credit** in formats with two amount columns. A
+  row that has both a debit and a credit is refused.
+- **"Out of scope" on a split excludes its parts.** Before, all the parts continued to count.
+- **Net worth keeps foreign accounts when you are offline.** It uses the newest saved rate and says
+  so. It also names an account that it cannot convert. Imports still need the correct rate.
+- **Exchange rates download once,** not on each page load until the ECB publishes. Two requests at
+  startup can no longer read a rate table that is only partly loaded.
+- **Recurring costs use the real rhythm.** Weekly, two-weekly, two-monthly, and half-yearly payments
+  are now recognized. One yearly payment no longer counts as a monthly cost.
+- **Smaller fixes.** Net worth uses the same rounding as all other conversions. The ratio slider
+  opens at 0 % when the ratio is 0 %. Spread year costs reach every month that has passed.
+
 ## [1.6.0] - 2026-10-11
 
 The desktop release. Until now, UnPAIN started from a terminal. Now you download it, install it,

@@ -72,15 +72,15 @@ def _countable_amount(t, scope):
     100 EUR bill split 60 shared / 40 out of scope look like a 100 EUR fixed cost, so
     the planner overstated the household's committed spending.
     """
-    total = 0.0
+    total = 0
     # Each line decides for itself, with no parent-level shortcut: an out-of-scope
     # parent can still hold a part that counts, and the totals now read it that way.
     for _, part in settle.money_lines(t):
         view = settle.part_view(t, part)
         if view["sharing"] == "out-of-scope" or not _sharing_in_scope(view["sharing"], scope):
             continue
-        total += part["amount"] if part else t["amount_eur"]
-    return total
+        total += cents(part["amount"] if part else t["amount_eur"])
+    return money.from_cents(total)
 
 
 def _occurrences(year, scope):
@@ -93,7 +93,37 @@ def _occurrences(year, scope):
     return out
 
 
-def detect(year, scope="all"):
+# (longest average gap in days, name, months one charge covers). Weekly and biweekly carry no
+# month count: they come round more than once a month, so their cost follows the gap itself.
+CADENCES = ((10, "weekly", None), (20, "biweekly", None), (45, "monthly", 1), (75, "bimonthly", 2),
+            (135, "quarterly", 3), (270, "semiannual", 6), (float("inf"), "yearly", 12))
+DAYS_PER_MONTH = 365.25 / 12
+
+
+def _cadence(gap, median):
+    """The name of a rhythm, and what it costs per month."""
+    for limit, name, months in CADENCES:
+        if gap <= limit:
+            return name, median * DAYS_PER_MONTH / gap if months is None else median / months
+
+
+def _lone_charge_gap(key, day, year, scope, today):
+    """How far apart charges are when the year holds only one, which has no gap to measure.
+
+    The nearest charge in a neighbouring year answers it. Failing that, the silence since
+    does: 600 in March and nothing by December is not a monthly 600.
+    """
+    known = store.years()
+    others = [_to_ord(t["date"]) for y in (year - 1, year + 1) if y in known
+              for t in _occurrences(y, scope) if merchant_key(t) == key]
+    if others:
+        return max(1, min(abs(_to_ord(day) - other) for other in others))
+    end = today if year + 1 in known else min(today, date(year, 12, 31))
+    return max(30, end.toordinal() - _to_ord(day))
+
+
+def detect(year, scope="all", today=None):
+    today = today or date.today()
     txns = _occurrences(year, scope)
     groups = defaultdict(list)
     for t in txns:
@@ -130,13 +160,8 @@ def detect(year, scope="all"):
         # spacing in days between consecutive charges
         dates = sorted(t["date"] for t in ts)
         gaps = [(_to_ord(dates[i + 1]) - _to_ord(dates[i])) for i in range(len(dates) - 1)]
-        avg_gap = sum(gaps) / len(gaps) if gaps else 30
-        if avg_gap <= 45:
-            cadence, monthly = "monthly", median
-        elif avg_gap <= 135:
-            cadence, monthly = "quarterly", median / 3
-        else:
-            cadence, monthly = "yearly", median / 12
+        avg_gap = sum(gaps) / len(gaps) if gaps else _lone_charge_gap(key, dates[0], year, scope, today)
+        cadence, monthly = _cadence(max(avg_gap, 1), median)
         out.append({
             "key": key,
             "override": "force" if is_forced else "auto",

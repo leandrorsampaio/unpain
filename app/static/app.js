@@ -1577,6 +1577,45 @@ function chartCard(title, canvasId, { tall = false, header = '', note = '', heig
     <div class="chart-box${tall ? ' tall' : ''}"${height ? ` style="height:${+height}px"` : ''}><canvas id="${canvasId}"></canvas></div></div>`;
 }
 
+/* The money lines a transaction contributes to the totals: its split parts, or itself, less
+   whatever is out of scope. The page-side twin of settle.entries(), so a header summed in the
+   browser agrees with the figures the server computed. */
+function countedLines(t) {
+  const lines = t.splits
+    ? t.splits.map(p => ({ amount: p.amount, category: p.category ?? t.category, sharing: p.sharing || t.sharing }))
+    : [{ amount: t.amount_eur, category: t.category, sharing: t.sharing }];
+  return lines.filter(line => line.sharing !== 'out-of-scope');
+}
+/* In, out and net of a list of transactions. Income goes by category and only falls back to the
+   sign without one, as in settle._is_income: a refund makes an expense smaller, it is not income. */
+function countedTotals(txns, incomeSlugs) {
+  let income = 0, expenses = 0;
+  txns.forEach(t => countedLines(t).forEach(line => {
+    const amount = cents(line.amount);
+    if (line.category ? incomeSlugs.has(line.category) : amount > 0) income += amount;
+    else expenses += amount;
+  }));
+  return { income: income / 100, expenses: expenses / 100, net: (income + expenses) / 100 };
+}
+function incomeSlugs() {
+  return new Set(state.meta.categories.filter(g => g.type === 'income')
+    .flatMap(g => g.subs.map(s => `${g.slug}/${s.slug}`)));
+}
+
+/* How many leading months the all-years chart draws. It stops at the last month with money in
+   it — except that spread year costs reach every month that has happened, and cutting those off
+   would lose part of the cost the caption says is included. */
+function chartedMonths(months, years, spread) {
+  let last = -1;
+  months.forEach((m, i) => {
+    const y = years.find(x => x.year === m.year);
+    const shares = spread && m.month <= y.elapsed_months
+      && (cents(y.year_costs.income || 0) || cents(y.year_costs.expenses || 0));
+    if (cents(m.income) || cents(m.expenses) || shares) last = i;
+  });
+  return last < 0 ? months.length : last + 1;
+}
+
 /* The four figures that describe any period: in, out, kept, kept as a share of in. */
 function moneyTiles(data) {
   const rate = data.income > 0 ? Math.round(100 * data.savings / data.income) + ' %' : '–';
@@ -1753,6 +1792,8 @@ function fillNetWorthCard({ id = 'networth-card', year = null, isCurrent = () =>
     // Name the scope where the line is read: this is spendable money, not total wealth.
     const notes = [T('Recorded account balances. Cash and credit cards are not included.')];
     if (nw.uncovered.length) notes.push(T('Not yet included (no balance recorded): {list}', { list: nw.uncovered.map(a => esc(accountLabel(a))).join(', ') }));
+    if (nw.unpriced.length) notes.push(T('Left out because no exchange rate is available: {list}', { list: nw.unpriced.map(a => esc(accountLabel(a))).join(', ') }));
+    if (nw.stale_rates.length) notes.push(T('Converted with older exchange rates, because newer ones could not be downloaded: {list}', { list: nw.stale_rates.map(r => `${esc(r.currency)} (${fmtDate(r.rate_date, true)})`).join(', ') }));
     if (nw.accounts.some(a => a.spans.some(s => s.ok === false && s.has_txns))) notes.push(T('Dashed red = periods where transactions don’t reconcile with the recorded balances.'));
     noteEl.innerHTML = notes.join(' · ');   // account labels already esc()-d above
     drawNetWorth(`${id}-canvas`, nw, labelFor);
@@ -2111,7 +2152,7 @@ async function renderDashboard(renderId = state.renderId) {
         ${r.items.map((i, idx) => `
           <div class="rov-row flex items-center gap-3 py-1 border-t" data-key="${esc(i.key)}" style="border-color:var(--line)">
             <span class="w-64 truncate font-medium" style="color:var(--ink)">${esc(i.merchant)}</span>
-            <span class="chip chip-neutral">${i.cadence}</span>
+            <span class="chip chip-neutral">${cadenceLabel(i.cadence)}</span>
             ${i.override === 'force' ? `<md-icon class="dash-lock" title="${T('Forced on')}" style="color:var(--primary)">push_pin</md-icon>` : ''}
             <span class="flex-1 type-caption flex items-center gap-2">${i.category ? catBadge(i.category) : '—'} · ${i.occurrences}× · ${T('last {date}', { date: fmtDate(i.last_date, true) })}</span>
             <span class="w-24 text-right">${fmt(i.median_amount)}</span>
@@ -2169,8 +2210,9 @@ async function renderDashboard(renderId = state.renderId) {
     api(`/api/transactions?year=${year}${monthQ}`).then(r => {
       if (token !== drawSeq || !renderIsCurrent(renderId, tab, year)) return;
       const buys = r.items
-        .filter(t => t.amount_eur < 0 && t.kind !== 'internal-transfer'
-          && t.sharing !== 'out-of-scope' && !RENT_SLUGS.has(t.category))
+        .filter(t => t.kind !== 'internal-transfer' && !RENT_SLUGS.has(t.category))
+        .map(t => ({ ...t, amount_eur: countedLines(t).reduce((sum, line) => sum + cents(line.amount), 0) / 100 }))
+        .filter(t => t.amount_eur < 0)
         .sort((a, b) => a.amount_eur - b.amount_eur).slice(0, 5);
       host.innerHTML = buys.length ? buys.map(t => `
         <div class="flex items-center gap-3 py-2 border-t type-body-small" style="border-color:var(--line)">
@@ -2344,14 +2386,7 @@ async function renderOverview(renderId = state.renderId) {
   const flatMonths = o.years.flatMap(y => y.months);
   // Trailing months of the running year have not happened; charting them as zero would draw a
   // cliff that is an artefact of the calendar, not of the money.
-  const lastReal = (() => {
-    for (let i = flatMonths.length - 1; i >= 0; i--) {
-      const m = flatMonths[i];
-      if (cents(m.income) || cents(m.expenses)) return i;
-    }
-    return flatMonths.length - 1;
-  })();
-  const months = flatMonths.slice(0, lastReal + 1);
+  const chartMonths = () => flatMonths.slice(0, chartedMonths(flatMonths, o.years, state.spreadYearCosts));
 
   /* Year costs sit in the year totals but not in the monthly ones, so the twelve months of a
      year with a big one-off add up to less than its tile. Spreading amortizes each year's own
@@ -2368,15 +2403,17 @@ async function renderOverview(renderId = state.renderId) {
       ? T('{total} of year costs spread across the months of the year they belong to. The months add up to the totals above.', { total: fmt(-spreadTotal) })
       : T('Excludes {total} of year costs, which the totals above do include.', { total: fmt(-spreadTotal) });
   };
-  const monthRows = () => months.map(m => {
+  const monthRows = months => months.map(m => {
     const y = o.years.find(x => x.year === m.year);
     const { n, income: inc, expenses: exp } = shareFor(y);
     const on = state.spreadYearCosts && m.month <= n;
     return { income: m.income + (on ? inc : 0), expenses: m.expenses + (on ? exp : 0),
       savings: m.savings + (on ? inc + exp : 0) };
   });
-  const drawMonths = () => drawIncomeExpenseLine(OV_KEYS.months,
-    months.map(m => ovMonthLabel(m.year, m.month)), monthRows());
+  const drawMonths = () => {
+    const months = chartMonths();
+    drawIncomeExpenseLine(OV_KEYS.months, months.map(m => ovMonthLabel(m.year, m.month)), monthRows(months));
+  };
 
   $('#main').innerHTML = `
     <div class="page-sticky">
@@ -2424,6 +2461,11 @@ async function renderOverview(renderId = state.renderId) {
   // the first anchor, not at the first transaction, so it is fetched and labelled on its own.
   fillNetWorthCard({ id: OV_KEYS.nw, year: null, isCurrent,
     labelFor: p => ovMonthLabel(+p.date.slice(0, 4), +p.date.slice(5, 7)) });
+}
+
+function cadenceLabel(cadence) {
+  return { weekly: T('weekly'), biweekly: T('every two weeks'), monthly: T('monthly'), bimonthly: T('every two months'),
+    quarterly: T('quarterly'), semiannual: T('twice a year'), yearly: T('yearly') }[cadence] || esc(cadence);
 }
 
 async function setRecurringOverride(key, st) {
@@ -2768,10 +2810,9 @@ async function renderTransactions(renderId = state.renderId) {
         : '';
     }
 
-    const nonT = items.filter(t => t.sharing !== 'out-of-scope');
-    const inc = nonT.filter(t => t.amount_eur > 0).reduce((a, t) => a + t.amount_eur, 0);
-    const out = nonT.filter(t => t.amount_eur < 0).reduce((a, t) => a + t.amount_eur, 0);
-    $('#t-totals').innerHTML = `${state.year}: ${T('In')} <b style="color:var(--good)">${fmt(inc)}</b> · ${T('Out')} <b>${fmt(-out)}</b> · ${T('Net')} <b style="color:${inc + out >= 0 ? 'var(--good)' : 'var(--bad)'}">${fmt(inc + out)}</b> · ${T('{n} shown', { n: rows.length })}`;
+    const slugs = incomeSlugs();
+    const { income: inc, expenses: out, net: all } = countedTotals(items, slugs);
+    $('#t-totals').innerHTML = `${state.year}: ${T('In')} <b style="color:var(--good)">${fmt(inc)}</b> · ${T('Out')} <b>${fmt(-out)}</b> · ${T('Net')} <b style="color:${all >= 0 ? 'var(--good)' : 'var(--bad)'}">${fmt(all)}</b> · ${T('{n} shown', { n: rows.length })}`;
 
     window._txns = rows;  // flat list; txnRow indices point here
     const byMonth = {};
@@ -2788,7 +2829,7 @@ async function renderTransactions(renderId = state.renderId) {
     let html = '';
     for (const m of monthOrder) {
       const idxs = byMonth[m] || [];
-      const net = idxs.filter(i => rows[i].sharing !== 'out-of-scope').reduce((a, i) => a + rows[i].amount_eur, 0);
+      const { net } = countedTotals(idxs.map(i => rows[i]), slugs);
       const open = !collapsed.has(m);
       html += accordion({
         cls: 'card mb-3 month-acc',
@@ -5238,7 +5279,7 @@ async function renderSettlement() {
     const [q1, q2] = state.meta.people;
     const cur = (state.settleByKey && state.settleByKey[key]) || annual;
     const isManual = cur.ratio_source === 'manual override';
-    const start = Math.round((cur.ratio[q1] || 0.5) * 100);
+    const start = Math.round((cur.ratio[q1] ?? 0.5) * 100);
     const label = key === 'annual' ? T('the whole year {year}', { year: state.year }) : `${T(MONTHS[+key - 1])} ${state.year}`;
     openModal({
       title: T('Adjust settlement ratio'), width: '460px',

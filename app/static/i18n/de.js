@@ -178,6 +178,13 @@ I18N.register('de', {
   'Recurring payments': 'Wiederkehrende Zahlungen',
   'Year over year': 'Jahresvergleich',
   'Recurring': 'Wiederkehrend',
+  'weekly': 'wöchentlich',
+  'every two weeks': 'alle zwei Wochen',
+  'monthly': 'monatlich',
+  'every two months': 'alle zwei Monate',
+  'quarterly': 'vierteljährlich',
+  'twice a year': 'halbjährlich',
+  'yearly': 'jährlich',
   'No other candidate merchants found (needs ≥2 charges).': 'Keine weiteren Kandidaten gefunden (benötigt ≥2 Buchungen).',
   '{n} mo': '{n} Mon.',
   'Close {month} with missing statements?': '{month} mit fehlenden Kontoauszügen abschließen?',
@@ -706,6 +713,10 @@ I18N.register('de', {
   'No recorded balance covers any month yet. Net worth starts at your first recorded balance.':
     'Noch kein erfasster Saldo deckt einen Monat ab. Das Vermögen beginnt beim ersten erfassten Saldo.',
   'Not yet included (no balance recorded): {list}': 'Noch nicht enthalten (kein Saldo erfasst): {list}',
+  'Left out because no exchange rate is available: {list}':
+    'Nicht enthalten, weil kein Wechselkurs verfügbar ist: {list}',
+  'Converted with older exchange rates, because newer ones could not be downloaded: {list}':
+    'Mit älteren Wechselkursen umgerechnet, weil neuere nicht geladen werden konnten: {list}',
   'Dashed red = periods where transactions don’t reconcile with the recorded balances.':
     'Rot gestrichelt = Zeiträume, in denen die Transaktionen nicht mit den erfassten Salden übereinstimmen.',
   'Record a balance for your bank accounts (Settings › Accounts → “Record balance”) to chart your money over time. Cash and credit-card accounts are not included.':

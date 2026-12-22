@@ -51,17 +51,23 @@ def _native_at(day, anchor_rows, txns):
 
 
 def _eur_at(native, currency, day):
-    """Convert a native balance to EUR at `day`'s ECB rate; None if unavailable."""
+    """A native balance in EUR at `day`'s ECB rate, as (euros, date of an outdated rate).
+
+    Euros are None when there is no level or no rate at all. The date is None unless the
+    rate had to come from further back than a weekend or holiday explains.
+    """
     if native is None:
-        return None
+        return None, None
     cur = (currency or "EUR").upper()
     if cur == "EUR":
-        return round(native, 2)
+        return round(native, 2), None
     try:
-        rate = fx.rate(cur, day)               # foreign units per EUR
-    except Exception:
-        return None
-    return round(native / rate, 2)
+        found = fx.display_rate(cur, day)      # foreign units per EUR
+    except (LookupError, fx.RatesUnavailable):
+        return None, None
+    # The one conversion rule (pipeline/money.py), not a float division rounded afterwards.
+    eur = money.convert_minor_units(money.to_cents(native, currency=cur), found["rate"])
+    return money.from_cents(eur), found["rate_date"] if found["stale"] else None
 
 
 def series(today=None, year=None):
@@ -91,7 +97,8 @@ def series(today=None, year=None):
     uncovered = [aid for aid, d in per_acct.items() if not d["anchors"]]
 
     empty = {"as_of": today, "currency": "EUR", "points": [], "accounts": [],
-             "current": {"total_eur": 0.0, "accounts": []}, "excluded": excluded, "uncovered": uncovered}
+             "current": {"total_eur": 0.0, "accounts": []}, "excluded": excluded, "uncovered": uncovered,
+             "stale_rates": [], "unpriced": []}
     if earliest is None:
         return empty
 
@@ -103,6 +110,19 @@ def series(today=None, year=None):
         # before the first recorded balance stay out — an unknown level is not a zero one.
         sample_dates = [d for d in sample_dates if d[:4] == str(int(year))]
 
+    # An account the total had to leave out, or priced with an old rate, is named: a level that
+    # quietly lost an account looks exactly like money that was spent.
+    stale_rates, unpriced = {}, set()
+
+    def euros(aid, native, day):
+        currency = (per_acct[aid]["account"].get("currency") or "EUR").upper()
+        eur, outdated = _eur_at(native, currency, day)
+        if native is not None and eur is None:
+            unpriced.add(aid)
+        if outdated:
+            stale_rates[currency] = max(outdated, stale_rates.get(currency, outdated))
+        return eur
+
     acct_points = {aid: [] for aid in covered}
     points = []
     for day in sample_dates:
@@ -110,7 +130,7 @@ def series(today=None, year=None):
         for aid in covered:
             data = per_acct[aid]
             native = _native_at(day, data["anchors"], data["txns"])
-            eur = _eur_at(native, data["account"].get("currency"), day)
+            eur = euros(aid, native, day)
             if eur is None:
                 uncovered_here.append(aid)
                 continue
@@ -137,7 +157,7 @@ def series(today=None, year=None):
             "spans": [{"from": s["from"], "to": s["to"], "ok": s["ok"], "has_txns": s["has_txns"]} for s in spans],
         })
         native_now = _native_at(today, data["anchors"], data["txns"])
-        eur_now = _eur_at(native_now, data["account"].get("currency"), today)
+        eur_now = euros(aid, native_now, today)
         if eur_now is not None:
             current_total += cents(eur_now)
             current_accounts.append({
@@ -149,4 +169,6 @@ def series(today=None, year=None):
 
     return {"as_of": today, "currency": "EUR", "points": points, "accounts": accounts_out,
             "current": {"total_eur": money.from_cents(current_total), "accounts": current_accounts},
-            "excluded": excluded, "uncovered": uncovered}
+            "excluded": excluded, "uncovered": uncovered,
+            "stale_rates": [{"currency": c, "rate_date": d} for c, d in sorted(stale_rates.items())],
+            "unpriced": sorted(unpriced)}

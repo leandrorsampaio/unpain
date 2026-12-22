@@ -77,8 +77,19 @@ def cents(amount):
     return to_cents(amount)
 
 
+# Thousands separators come in groups of three, all the way to the decimal mark. Anything
+# else — "12.50" in a comma-decimal file — is a number written in the other style.
+_GROUPED = {
+    "comma": re.compile(r"^[+-]?\d{1,3}(?:\.\d{3})+(?:,\d*)?$"),
+    "dot": re.compile(r"^[+-]?\d{1,3}(?:,\d{3})+(?:\.\d*)?$"),
+}
+
+
 def parse_amount(raw, decimal="comma", sign=1):
     """Parse a bank amount string. decimal='comma' means German 1.234,56.
+
+    A separator that is not separating thousands is refused rather than deleted:
+    dropping the dot from "12.50" booked 1250.00, and nothing downstream can tell.
 
     Returns None when the text is not money. 'NaN' and 'Infinity' are valid input
     to float() and would otherwise travel all the way into the store, where every
@@ -86,6 +97,9 @@ def parse_amount(raw, decimal="comma", sign=1):
     """
     s = CURRENCY_JUNK.sub("", str(raw)).strip()
     if not s:
+        return None
+    style, separator = ("comma", ".") if decimal == "comma" else ("dot", ",")
+    if separator in s and not _GROUPED[style].match(s):
         return None
     if decimal == "comma":
         s = s.replace(".", "").replace(",", ".")

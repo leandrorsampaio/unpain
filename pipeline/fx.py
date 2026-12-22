@@ -5,9 +5,14 @@ Weekends/holidays fall back to the previous published business day (max 10 days)
 """
 import csv
 import io
+import os
+import tempfile
+import threading
+import time
 import urllib.request
 import zipfile
 from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
 
 from . import money
 from .util import DATA
@@ -16,6 +21,8 @@ ECB_URL = "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-hist.zip"
 CACHE = DATA / "fx" / "eurofxref-hist.csv"
 
 _rates = None  # {date_str: {cur: float}}
+_refreshed_at = _failed_at = None  # time.monotonic() of the last download, and of the last failure
+_lock = threading.RLock()
 
 
 class RatesUnavailable(RuntimeError):
@@ -36,30 +43,84 @@ def _download():
             % getattr(exc, "reason", exc)) from exc
     with zipfile.ZipFile(io.BytesIO(blob)) as z:
         name = [n for n in z.namelist() if n.endswith(".csv")][0]
-        CACHE.write_bytes(z.read(name))
+        payload = z.read(name)
+    # Published in one step: a reader must never open half a rate table.
+    fd, tmp_name = tempfile.mkstemp(dir=str(CACHE.parent), prefix=CACHE.name + ".", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(payload)
+        os.replace(tmp_name, CACHE)
+    except BaseException:
+        Path(tmp_name).unlink(missing_ok=True)
+        raise
+
+
+def reset():
+    """Forget everything held in memory, including when a download was last tried."""
+    global _rates, _refreshed_at, _failed_at
+    with _lock:
+        _rates = _refreshed_at = _failed_at = None
 
 
 def _load(allow_download=True):
     global _rates
-    if _rates is not None:
+    # Reads run in parallel, and the table takes long enough to parse that a second request
+    # used to find it half filled and report a missing rate. It is built aside and assigned
+    # whole, under the lock.
+    with _lock:
+        if _rates is not None:
+            return _rates
+        if not CACHE.exists():
+            if not allow_download:
+                return {}      # read-only callers get "nothing cached", never a download
+            _download()
+        loaded = {}
+        with open(CACHE, encoding="utf-8") as f:
+            for row in csv.DictReader(f):
+                day = row.get("Date")
+                if not day:
+                    continue
+                loaded[day] = {
+                    k.strip(): float(v)
+                    for k, v in row.items()
+                    if k and k.strip() not in ("Date", "") and v and v.strip() not in ("N/A", "")
+                }
+        _rates = loaded
         return _rates
-    if not CACHE.exists():
-        if not allow_download:
-            return {}      # read-only callers get "nothing cached", never a download
-        _download()
-    _rates = {}
-    with open(CACHE, encoding="utf-8") as f:
-        reader = csv.DictReader(f)
-        for row in reader:
-            day = row.get("Date")
-            if not day:
-                continue
-            _rates[day] = {
-                k.strip(): float(v)
-                for k, v in row.items()
-                if k and k.strip() not in ("Date", "") and v and v.strip() not in ("N/A", "")
-            }
-    return _rates
+
+
+# The ECB publishes once per business day, in the afternoon. Until then "today" is newer than
+# the newest rate, and asking again on every call downloaded the whole history per account and
+# page. An import asks almost every time, because what it converts is stored for good.
+IMPORT_REFRESH_SECONDS = 60
+DISPLAY_REFRESH_SECONDS = 3600
+DISPLAY_RETRY_SECONDS = 300
+
+
+def _current_rates(requested_date, *, for_display):
+    """The rate table, refreshed first when it cannot cover `requested_date` yet.
+
+    Raises RatesUnavailable when a download was needed and failed. A display that failed a
+    moment ago does not try again, and gets whatever is cached.
+    """
+    global _rates, _refreshed_at, _failed_at
+    with _lock:
+        rates = _load(allow_download=False)
+        if rates and (requested_date <= max(rates) or requested_date > date.today().isoformat()):
+            return rates
+        now = time.monotonic()
+        max_age = DISPLAY_REFRESH_SECONDS if for_display else IMPORT_REFRESH_SECONDS
+        if rates and _refreshed_at is not None and now - _refreshed_at < max_age:
+            return rates
+        if for_display and _failed_at is not None and now - _failed_at < DISPLAY_RETRY_SECONDS:
+            return rates
+        try:
+            _download()
+        except RatesUnavailable:
+            _failed_at = now
+            raise
+        _refreshed_at, _failed_at, _rates = now, None, None
+        return _load(allow_download=False)
 
 
 FALLBACK_DAYS = 10   # how far back the walk looks for a published rate
@@ -95,12 +156,9 @@ def rate_details(currency, requested_date, *, allow_download=False):
     if currency == "EUR":
         return {"currency": "EUR", "requested_date": requested_date,
                 "rate_date": requested_date, "rate": 1.0, "fallback_days": 0}
-    rates = _load(allow_download=allow_download)
+    rates = _current_rates(requested_date, for_display=False) if allow_download \
+        else _load(allow_download=False)
     newest = max(rates) if rates else None
-    if allow_download and newest is not None and requested_date > newest:
-        _refresh_if_stale(datetime.strptime(requested_date, "%Y-%m-%d").date())
-        rates = _rates or {}
-        newest = max(rates) if rates else None
     found = _walk_back(rates, currency, requested_date)
     if found is None:
         raise LookupError("No ECB rate for %s near %s (cache newest: %s). Run 'fx-update' online."
@@ -115,12 +173,26 @@ def rate(currency, day):
     return rate_details(currency, day, allow_download=True)["rate"]
 
 
-def _refresh_if_stale(needed_day):
-    global _rates
-    if needed_day <= date.today():
-        _download()
-        _rates = None
-        _load()
+def display_rate(currency, day):
+    """The best rate for *showing* a value at `day` — never for storing one.
+
+    An import must fail without the right rate, because its euros are permanent. A figure
+    recomputed on every page load is better served by the newest rate on disk than by
+    leaving the account out, which is what being offline used to do to net worth. `stale`
+    says the rate is older than the usual weekend-and-holiday fallback, so the page can too.
+    """
+    currency = (currency or "").upper()
+    try:
+        rates = _current_rates(day, for_display=True)
+    except RatesUnavailable:
+        rates = _load(allow_download=False)
+    found = _walk_back(rates, currency, day)
+    if found:
+        return {"rate": found[0], "rate_date": found[1], "stale": False}
+    older = max((d for d, row in rates.items() if d < day and currency in row), default=None)
+    if older is None:
+        raise LookupError("No ECB rate for %s on or before %s." % (currency, day))
+    return {"rate": rates[older][currency], "rate_date": older, "stale": True}
 
 
 def cache_info():

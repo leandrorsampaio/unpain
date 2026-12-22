@@ -377,7 +377,7 @@ def missing_recurring(ctx):
     per_account_months = {row["id"]: row["months"] for row in covered.get("accounts", [])}
 
     for item in detected.get("items", []):
-        if item.get("cadence") != "monthly" or len(item.get("months_seen") or []) < RECURRING_MIN_MONTHS:
+        if item.get("cadence") not in ("weekly", "biweekly", "monthly") or len(item.get("months_seen") or []) < RECURRING_MIN_MONTHS:
             continue
         last_seen = item.get("last_date")
         if not last_seen:

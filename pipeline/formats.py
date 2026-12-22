@@ -9,6 +9,7 @@ import csv
 import io
 import re
 from datetime import datetime
+from decimal import Decimal
 from pathlib import Path
 
 from .util import CURRENCY_JUNK as _CURRENCY_JUNK_TEXT, MAX_YEAR, MIN_YEAR, cents, parse_amount, read_json
@@ -24,13 +25,13 @@ def load_formats():
 
 
 def _read_lines(path):
-    """Return rows as lists of strings for csv/xlsx alike."""
+    """Raw xlsx cells, or the decoded text of a csv. _rows_for turns either into strings."""
     path = Path(path)
     if path.suffix.lower() in (".xlsx", ".xls"):
         from openpyxl import load_workbook
         wb = load_workbook(path, read_only=True, data_only=True)
         ws = wb.active
-        rows = [["" if c is None else str(c) for c in row] for row in ws.iter_rows(values_only=True)]
+        rows = [list(row) for row in ws.iter_rows(values_only=True)]
         wb.close()
         return rows, None
     raw = path.read_bytes()
@@ -43,10 +44,26 @@ def _read_lines(path):
     raise ValueError("Cannot decode %s" % path)
 
 
+def _cell_text(value, decimal):
+    """One spreadsheet cell, written the way the format says its bank writes numbers.
+
+    A numeric cell has no decimal style: Excel stores -19.99 and shows it per locale.
+    Python's str() always writes a dot, which a comma-decimal format then read as
+    -1999.00, so the number is put into the style it is about to be parsed with.
+    """
+    if value is None:
+        return ""
+    if isinstance(value, float):
+        text = format(Decimal(repr(value)), "f")
+        return text.replace(".", ",") if decimal == "comma" else text
+    return str(value)
+
+
 def _rows_for(path, cfg):
     xrows, text = _read_lines(path)
     if xrows is not None:
-        return xrows
+        decimal = (cfg or {}).get("decimal", "comma")
+        return [[_cell_text(cell, decimal) for cell in row] for row in xrows]
     delim = cfg.get("delimiter", ";") if cfg else ";"
     return list(csv.reader(io.StringIO(text), delimiter=delim))
 
@@ -146,7 +163,15 @@ def parse(path, cfg, with_stats=False):
             written = [value for value in (get("amount_debit"), get("amount_credit")) if value]
             debit = parse_amount(get("amount_debit"), decimal) if get("amount_debit") else None
             credit = parse_amount(get("amount_credit"), decimal) if get("amount_credit") else None
-            amount = -abs(debit) if debit is not None else (abs(credit) if credit is not None else None)
+            # Some banks fill the column that does not apply with 0,00, so the one that
+            # carries money decides. Two that both do contradict each other, and there is
+            # no telling which was meant: that row is refused with the unreadable ones.
+            if debit and credit:
+                amount = None
+            elif debit:
+                amount = -abs(debit)
+            else:
+                amount = abs(credit) if credit is not None else debit
             raw_amounts.extend(written)
         else:
             written = [get("amount")] if get("amount") else []
@@ -174,6 +199,9 @@ def parse(path, cfg, with_stats=False):
         if cfg.get("account_column"):
             txn["account"] = get("account")
         out.append(txn)
+    # Before the per-row refusal below: a whole file in the other decimal style deserves
+    # the message that says so, not one that calls every amount unreadable.
+    _assert_decimal_style(raw_amounts, decimal)
     if bad_amounts:
         raise ValueError(
             "%d row%s carry a date but an amount that cannot be read as money, so importing "
@@ -189,7 +217,6 @@ def parse(path, cfg, with_stats=False):
     if skipped_dates and (not out or len(skipped_dates) > max(3, len(out) * .1)):
         raise ValueError("Too many rows have invalid dates (%d skipped, %d parsed). Samples: %s" %
                          (len(skipped_dates), len(out), " | ".join(skipped_dates[:3])))
-    _assert_decimal_style(raw_amounts, decimal)
     if stated_total is not None:
         parsed_total = sum(cents(row["amount"]) for row in out)
         if parsed_total != stated_total:

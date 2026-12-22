@@ -121,6 +121,13 @@ one in `build.py` breaks a download button. Those links only resolve once a rele
   (`/api/transfer-confirm`). A mark whose partner is released is an orphan: `transfers.mark_internal`
   drops it and `doctor` reports `orphan-transfer-mark`. A verdict that changes no total is allowed in a
   closed month (confirming what is already excluded); one that puts money back is not.
+- **A transfer pass judges only pairs it can see whole.** `mark_internal(year)` rewrites `year` ± 1 and
+  reads ± 2 (`far`), because a row in an edge year may be paired one year further out.
+- **Showing a rate and storing one are different questions.** Imports use `fx.rate_details` and fail
+  without the right rate; `fx.display_rate` may fall back to the newest cached one, flagged `stale`,
+  and nothing it returns may be written to `data/`.
+- Sums made in the browser go through `countedTotals()` / `countedLines()` in `app.js`, the page-side
+  twin of `settle.entries()`. A parent's `amount_eur` is not what a split contributes.
 - Any check on what the totals contain must read the **effective** view, not `decisions.json` — a
   merchant rule sets category and sharing too, and a decisions-only check is blind to it.
 - Settlement ratio: only subcategories with `ratio_income: true` (currently salary), owner

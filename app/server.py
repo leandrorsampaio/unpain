@@ -1954,14 +1954,25 @@ def _reconcile_transfers(year):
     transfers.mark_internal(year)
 
 
+def _merge_decision(current, fields):
+    """What one transaction's decision becomes when `fields` are written over it.
+
+    Excluding a split excludes its parts. A part states its own sharing and that wins over
+    the parent's, so flagging only the parent changed nothing: the app said the transaction
+    was gone and every part went on counting. A write that brings its own parts is left as is.
+    """
+    merged = dict(current, **fields)
+    if fields.get("sharing") == "out-of-scope" and "splits" not in fields and merged.get("splits"):
+        merged["splits"] = [dict(part, sharing="out-of-scope") for part in merged["splits"]]
+    return merged
+
+
 @app.post("/api/decision")
 def decision(d: Decision):
     raw = _assert_open(d.year, d.id)
     _validate_decision_fields(d.fields, raw)
     decs = store.decisions(d.year)
-    current = decs.get(d.id, {})
-    current.update(d.fields)
-    decs[d.id] = current
+    decs[d.id] = _merge_decision(decs.get(d.id, {}), d.fields)
     store.save_decisions(d.year, decs)
     _reconcile_transfers(d.year)
     return {"ok": True}
@@ -1999,9 +2010,7 @@ def decisions_bulk(batch: DecisionsBulk):
         validated.append((txn_id, item["fields"]))
     decs = store.decisions(batch.year)
     for txn_id, fields in validated:
-        current = decs.get(txn_id, {})
-        current.update(fields)
-        decs[txn_id] = current
+        decs[txn_id] = _merge_decision(decs.get(txn_id, {}), fields)
     store.save_decisions(batch.year, decs)
     _reconcile_transfers(batch.year)
     return {"ok": True, "updated": len(validated)}

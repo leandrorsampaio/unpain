@@ -74,7 +74,14 @@ def mark_internal(year):
     years = [y for y in (year - 1, year, year + 1) if y in store.years()]
     by_year = {y: store.load_year_by_file(y) for y in years}
     all_txns = [t for files in by_year.values() for txns in files.values() for t in txns]
-    decisions = {y: store.decisions(y) for y in years}
+    # A row in an edge year can be paired with one a further year out: this pass over 2024
+    # loads 2025, whose December may be paired with January 2026. Those rows are read so
+    # such a pair can be recognised, and never written or matched here — judging a pair
+    # with one leg out of sight released it, and an own-account transfer became an expense
+    # because somebody categorized a grocery bill two years earlier.
+    far_years = [y for y in (year - 2, year + 2) if y in store.years()]
+    far = {t["id"]: t for y in far_years for t in store.load_year_raw(y)}
+    decisions = {y: store.decisions(y) for y in years + far_years}
 
     def decision_for(t):
         return decisions.get(int(t["date"][:4]), {}).get(t["id"], {})
@@ -84,10 +91,13 @@ def mark_internal(year):
         return decision_for(t).get("account") or t["account"]
 
     def pair_context(n, p):
-        if p["account"] == n["account"] or abs((_d(p["date"]) - _d(n["date"])).days) > window:
+        # The corrected account, as evidence_holds reads it. Matching on the stored one
+        # re-made a pair the moment its correction had released it.
+        account_p, account_n = account_of(p), account_of(n)
+        if account_p == account_n or abs((_d(p["date"]) - _d(n["date"])).days) > window:
             return None
-        po = accounts.get(p["account"], {}).get("owner")
-        no = accounts.get(n["account"], {}).get("owner")
+        po = accounts.get(account_p, {}).get("owner")
+        no = accounts.get(account_n, {}).get("owner")
         same_owner = po is not None and po == no
         text = " ".join(filter(None, [n.get("counterparty"), n.get("purpose"),
                                       p.get("counterparty"), p.get("purpose")])).lower()
@@ -144,6 +154,18 @@ def mark_internal(year):
             t.pop("transfer_partner", None)
             changed(t)
 
+    def partner_out_of_view(t):
+        """Is this row's other leg in a year this pass reads but does not judge?"""
+        if t.get("transfer_partner"):
+            return t["transfer_partner"] in far
+        # Marks from before partners were recorded name nobody, so the leg is recognised
+        # the way it was chosen.
+        return any(str(other.get("transfer_reason", "")).startswith("pair:")
+                   and not other.get("transfer_partner")
+                   and rules_engine.effective_kind(other, decision_for(other)) == "internal-transfer"
+                   and evidence_holds(t, other, accounts, owner_names, window, account_of=account_of)
+                   for other in far.values())
+
     # A pair is the whole justification for excluding either leg, so a mark whose
     # partner is gone has nothing left holding it up. This happens whenever one leg
     # is released above: the survivor would otherwise keep money out of the totals
@@ -198,6 +220,8 @@ def mark_internal(year):
             if not str(t.get("transfer_reason", "")).startswith("pair:"):
                 continue
             partner = by_id.get(t.get("transfer_partner") or "")
+            if partner is None and partner_out_of_view(t):
+                continue  # a pass over either of its own years sees both legs and decides
             # Both that the partner is still excluded, and that the two rows still
             # look like one movement. An edit to either side can leave the pairing
             # arithmetically impossible while both halves stay quietly excluded.
@@ -348,6 +372,8 @@ def mark_internal(year):
     final = {t["id"]: t for t in all_txns}
     for t in all_txns:
         partner = final.get(t.get("transfer_partner") or "")
+        if partner is None and t.get("transfer_partner") in far:
+            continue
         if t.get("transfer_partner") and (partner is None
                                           or partner.get("transfer_partner") != t["id"]):
             t.pop("transfer_partner", None)
