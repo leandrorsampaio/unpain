@@ -317,6 +317,18 @@ async function main() {
       errors.push({ tab: 'dashboard', detail });
     }
 
+    // --- the header mark follows the file that an MCP server touches, without a reload -----
+    {
+      const mark = page.locator('#assistant-online');
+      const file = path.join(sandbox, '.assistant-online');
+      if (await mark.isVisible()) throw new Error('the MCP mark shows without a server');
+      fs.writeFileSync(file, '');
+      await mark.waitFor({ state: 'visible', timeout: 12000 });
+      await page.screenshot({ path: path.join(SCREENSHOTS, 'assistant-online.png'), animations: 'disabled' });
+      fs.unlinkSync(file);
+      await mark.waitFor({ state: 'hidden', timeout: 12000 });
+    }
+
     // --- an assistant's suggestion: shown as data, applied only by the click --------------
     activeTab = 'review';
     try {

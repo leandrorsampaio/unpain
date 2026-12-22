@@ -133,5 +133,10 @@ contains it as `unpain-mcp`.
 | `search_transactions`, `review_queue`, `recurring_costs`, `what_changed`, `data_health`, `list_suggestions` | full |
 | `suggest_category`, `suggest_split`, `suggest_rule` | full. These write a file to `suggestions/` and nothing else |
 
+UnPAIN has no server for assistants that run only in a browser. If you build one yourself, let it touch
+the file `.assistant-online` in the data folder every few seconds. While the file is newer than 15
+seconds, the app shows **MCP active** in the header, so that both people see that the data can be
+reached from outside.
+
 The tools are in `pipeline/assistant.py`, the protocol in `pipeline/mcp_server.py`, and the
 suggestions in `pipeline/proposals.py`. `tests/test_assistant.py` holds the promises on this page.

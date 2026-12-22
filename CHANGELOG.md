@@ -16,6 +16,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   yellow (not so sure) to green (sure). Click **Apply** or **Don't apply**. The fields of the group start with the suggested values, so
   you can change one of them first. Each merchant is answered alone.
 - The assistant can suggest year costs and tax categories for parts of a split, and it sees what you changed.
+- **A mark in the header, "MCP active"**, while your own MCP server gives an assistant access over the
+  internet. UnPAIN does not include such a server. [The guide](docs/AI-ASSISTANT.md#for-developers) says how one shows the mark.
 
 ### Fixed
 

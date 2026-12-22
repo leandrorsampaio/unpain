@@ -286,7 +286,25 @@ async function boot() {
   initTheme();
   initDoctor();
   initStickyOffset();
+  initAssistantOnline();
   render();
+}
+
+/* The mark in the app bar while a server gives an assistant access from outside. A failed request
+   hides it, and never opens an error dialog: this runs in the background. */
+function initAssistantOnline() {
+  const check = async () => {
+    if (document.hidden) return;
+    let online = false;
+    try {
+      const response = await fetch('/api/assistant-online');
+      online = response.ok && (await response.json()).online === true;
+    } catch (_) { /* the app itself is off */ }
+    $('#assistant-online').style.display = online ? '' : 'none';
+  };
+  check();
+  setInterval(check, 5000);
+  document.addEventListener('visibilitychange', check);
 }
 
 /* Keep the sticky control bars pinned right below the (variable-height) app bar

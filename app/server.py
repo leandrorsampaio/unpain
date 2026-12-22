@@ -2011,10 +2011,24 @@ def add_rule(r: RulePayload):
 # The assistant itself never talks to this server: its app starts unpain_mcp.py, which reads the
 # files. What is here is the person's side: what it may read, and a verdict on what it suggested.
 
+ASSISTANT_ONLINE_SECONDS = 15
+
+
 @app.get("/api/assistant")
 def assistant_view():
     access = (load_config().get("assistant") or {}).get("access", "off")
     return {"access": access, "setup": assistant_setup.describe()}
+
+
+@app.get("/api/assistant-online")
+def assistant_online():
+    """UnPAIN itself opens nothing to the internet. A server that does so for an assistant touches this
+    file every few seconds, so a server that crashed stops being shown without having to say so."""
+    try:
+        age = time.time() - (ROOT / ".assistant-online").stat().st_mtime
+    except OSError:
+        return {"online": False}
+    return {"online": abs(age) < ASSISTANT_ONLINE_SECONDS}
 
 
 class AssistantAccess(BaseModel):

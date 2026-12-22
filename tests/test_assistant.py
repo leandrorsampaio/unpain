@@ -13,6 +13,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 from sandbox import PROJECT, build_sandbox
@@ -422,7 +423,18 @@ replies, _ = talk(ask("household"))
 check("turned off, the running program says how to turn it on", replies[0]["result"]["isError"]
       and "Settings" in replies[0]["result"]["content"][0]["text"])
 
-MIN_CHECKS = 110     # may only be raised, see AGENTS.md
+
+print("== the mark in the header")
+mark = tmp / ".assistant-online"
+check("no server, no mark", server.assistant_online() == {"online": False})
+mark.touch()
+check("a server that reports is shown", server.assistant_online() == {"online": True})
+for seconds in (-60, 60):
+    os.utime(mark, (mark.stat().st_atime, time.time() + seconds))
+    check("a server that stopped reporting is not shown (%d s)" % seconds, server.assistant_online() == {"online": False})
+mark.unlink()
+
+MIN_CHECKS = 114     # may only be raised, see AGENTS.md
 check("suite did not shrink", total_checks >= MIN_CHECKS, total_checks)
 shutil.rmtree(tmp)
 if failures:

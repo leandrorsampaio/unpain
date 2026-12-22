@@ -74,6 +74,8 @@ header.appbar {
    the one page the year selector does not apply to. It marks itself while you are on it, since
    nothing in the tab row will. */
 #overview-link[data-active] { --md-icon-button-icon-color: var(--primary); background: color-mix(in srgb, var(--primary) 14%, transparent); border-radius: 50%; }
+#assistant-online { gap: 8px; }
+#assistant-online::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
 /* Pull the tab row down so the active-tab indicator meets the app bar's bottom divider
    instead of floating above it (which read as a doubled border under the tabs). */
 md-tabs { --md-primary-tab-container-color: transparent; margin-bottom: -1px; }

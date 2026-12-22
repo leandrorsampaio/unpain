@@ -1262,4 +1262,6 @@ I18N.register('de', {
   '“Which subscriptions do we pay for, and what do they cost in a year?”': '„Welche Abos bezahlen wir, und was kosten sie im Jahr?“',
   '“Go through my review queue and suggest categories.”': '„Geh meine offenen Buchungen durch und schlage Kategorien vor.“',
   'Read the full guide': 'Zur ganzen Anleitung',
+  'MCP active': 'MCP aktiv',
+  'The MCP server is on: your AI assistant can reach your data over the internet.': 'Der MCP-Server läuft: Dein KI-Assistent kann deine Daten über das Internet erreichen.',
 });

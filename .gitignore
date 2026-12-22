@@ -5,6 +5,7 @@ receipts/
 feedback/
 rules/
 suggestions/
+/.assistant-online
 /config.json
 
 # where the data lives, when it is not in this folder (read by the launchers)
