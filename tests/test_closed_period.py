@@ -252,6 +252,29 @@ check("so the closed month is not reported as drifted",
       str(server.summary(year=YEAR).get("drift")))
 
 
+print("== approving an assistant's suggestion obeys the same lock")
+# Suggested while the month was open, approved after it closed: the lock is what a click meets.
+from pipeline import proposals  # noqa: E402
+set_month("open")
+waiting, _ = proposals.add(*proposals.category_change([second["id"]], next(
+    c for c in categories if c != {t["id"]: t for t in store.effective_year(YEAR)}[second["id"]]["category"])))
+status, unchanged = outcome(lambda: server.suggestion_approve(server.SuggestionVerdict(
+    id=waiting["id"], seen=proposals.effect(waiting)["seen"])))
+check("refused: a suggested decision", status == 409, "status %s" % (status,))
+check("and nothing was written: a suggested decision", unchanged)
+saved_rules = rules_path.read_bytes()
+set_month("open")
+server.cash(server.CashEntry(date="%s-15" % KEY, account="cash-person1", amount=-5.0, currency="EUR",
+                             description="ZZTOP RECORDS", category=""))
+suggested, _ = proposals.add(*proposals.rule_change("ZZTOP", categories[0], field="any"))
+status, unchanged = outcome(lambda: server.suggestion_approve(server.SuggestionVerdict(
+    id=suggested["id"], seen=proposals.effect(suggested)["seen"])))
+check("allowed with drift: a suggested rule", status == 200 and unchanged, "status %s" % (status,))
+check("drift surfaced after a suggested rule",
+      any(row["month"] == KEY and row["status"] == "drifted" for row in closings.verify(YEAR)))
+rules_path.write_bytes(saved_rules)
+
+
 print("== every write endpoint is accounted for")
 # A new endpoint that can move a settled figure is exactly the kind of thing that gets
 # added without anyone asking what a closed month should do about it. This does not
@@ -273,12 +296,13 @@ NON_FINANCIAL = {
     "/api/category-add", "/api/category-rename", "/api/category-archive",
     "/api/category-style", "/api/category-watch", "/api/category-delete",
     "/api/settlement-transfers", "/api/settlement-transfer-delete",
+    "/api/assistant-access", "/api/suggestion-reject",
 }
 COVERED = {"/api/decision", "/api/decisions-bulk", "/api/decision-clear",
            "/api/decisions-clear-bulk", "/api/ratio-override", "/api/cash",
            "/api/cash-delete", "/api/cash-edit", "/api/anomaly-dismiss", "/api/rule", "/api/rule-update",
            "/api/rule-delete", "/api/transaction-edit", "/api/transaction-edit-reset",
-           "/api/transfer-confirm", "/api/account-update", "/api/settings-update",
+           "/api/transfer-confirm", "/api/suggestion-approve", "/api/account-update", "/api/settings-update",
            "/api/ingest", "/api/ingest/process", "/api/ingest/upload-delete"}
 unaccounted = sorted(declared - NON_FINANCIAL - COVERED)
 check("no write endpoint is unaccounted for", not unaccounted,
@@ -287,7 +311,7 @@ check("no write endpoint is unaccounted for", not unaccounted,
 
 # Anti-shrink guard: exact count at implementation time. May only ever be RAISED
 # when checks are added — never lowered (see AGENTS.md: never weaken a test).
-MIN_CHECKS = 37
+MIN_CHECKS = 41
 check("suite did not shrink", total_checks >= MIN_CHECKS,
       "total_checks=%d < %d" % (total_checks, MIN_CHECKS))
 

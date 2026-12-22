@@ -52,6 +52,14 @@ knobs **autosave** — every field is debounced ~400ms into `commitSettingsSave(
 via `state.settingsSaveSeq`, plain `fetch` so failures land in the `#save-status` flag instead of a dialog),
 built from the `state.settingsCfg` source-of-truth. There is no Save button. Account row CRUD keeps its own
 add/save/delete buttons.
+**AI assistant** (guide: `docs/AI-ASSISTANT.md`): an AI app starts `unpain_mcp.py`, a separate process that
+speaks MCP over stdio (`pipeline/mcp_server.py`, hand-written, both the 2026-07-28 stateless protocol and the
+older `initialize` one) and offers the tools in `pipeline/assistant.py`. Access is `config.json` →
+`assistant.access` (`off` default / `totals` / `full`), read on every call. Its only write is a file in
+`suggestions/` (`pipeline/proposals.py`), one per suggestion, named by a hash of its content. A person answers
+on the Review page (`/api/suggestion-approve|reject`), and approval runs the ordinary decision and rule
+handlers. `pipeline/assistant_setup.py` writes the text people paste; the installed app ships the same server
+as a second executable, `unpain-mcp`, that `launcher.main()` recognizes by its name.
 **Desktop app** (`desktop/`): `launcher.py` is the installed app's entry point. It sets `FA_ROOT` (default
 `~/UnPAIN`: home, not Documents, which iCloud/OneDrive may sync) and `UNPAIN_ALLOWED_HOSTS` **before**
 importing `app.server`, runs uvicorn in a thread on a pre-bound `127.0.0.1` socket (8765..8784, then any),
@@ -94,6 +102,13 @@ one in `build.py` breaks a download button. Those links only resolve once a rele
   over the file about to be imported, and holds the report to its own claims about that file. Every
   `scripts/*` PDF extractor passes through it; the skill's `*.extracted.csv` may only be ingested with
   its `*.extracted.report.json`. An extractor returning `status: "ok"` proves nothing on its own.
+- **An assistant suggests; a person decides.** No tool in `pipeline/assistant.py` may write anywhere but
+  `suggestions/`, nothing computes from that folder, and every result leaves through `scrub()`. What the
+  Review card says will happen is `proposals.effect()`, computed from the ledger, never the assistant's words;
+  the click sends `effect.seen` back, so what is approved is what was shown. A new tool declares its access
+  level in `TOOLS`: anything that names a merchant or a transaction is `full`.
+- What a decision or a rule may contain is defined once, in `pipeline/choices.py`, for the endpoints and for
+  suggestions.
 - Money comparisons use `util.cents()`, never float equality. German CSVs use comma decimals.
   **`pipeline/money.py` is the only place a number becomes an amount** — `util.cents()` delegates to
   it. Money is integer cents while it is being calculated; floats exist at two boundaries only

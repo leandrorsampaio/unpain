@@ -23,6 +23,16 @@ CACHE = DATA / "fx" / "eurofxref-hist.csv"
 _rates = None  # {date_str: {cur: float}}
 _refreshed_at = _failed_at = None  # time.monotonic() of the last download, and of the last failure
 _lock = threading.RLock()
+_offline = False
+
+
+def stay_offline():
+    """Never download in this process. A lookup then answers from the cache or not at all.
+
+    For the AI-assistant server: a question about the ledger must not become a request to
+    another machine, or a write to the rate cache."""
+    global _offline
+    _offline = True
 
 
 class RatesUnavailable(RuntimeError):
@@ -30,6 +40,8 @@ class RatesUnavailable(RuntimeError):
 
 
 def _download():
+    if _offline:
+        raise RatesUnavailable("This process does not download exchange rates.")
     CACHE.parent.mkdir(parents=True, exist_ok=True)
     try:
         with urllib.request.urlopen(ECB_URL, timeout=60) as resp:

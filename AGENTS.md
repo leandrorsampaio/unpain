@@ -66,7 +66,8 @@ utilities (`text-xs`, `text-sm`, etc.) or inline text sizes. Icon sizing is sepa
 
 ## Hard rules for the pipeline / backend (see CLAUDE.md for the full list)
 
-- LLMs never write to `data/` directly — extraction goes through `inbox/` + the reconciliation
+- LLMs never write to `data/` directly — an assistant's suggestions wait in `suggestions/` for a person
+  (`pipeline/proposals.py`), and extraction goes through `inbox/` + the reconciliation
   gate in `pipeline/extraction.py`, which re-does the arithmetic rather than trusting the
   extractor's `status`. Everything derived (settlement, dashboards, tax) is recomputed on read,
   never stored, and settlement is integer cents that must add back to the shared total.
@@ -116,6 +117,7 @@ ad-hoc id.
 | Audit status chip (evidence verdict) | `auditStatusChip(tone, label)` | — |
 | Link from evidence back to a row | `transactionLink(id, label, year)` | — |
 | "Nothing to report" panel | `auditEmptyState(icon, title, explanation)` | — |
+| Text to paste elsewhere, with a Copy button | `copyBlock(text)` | — |
 | Escape user text | `esc(str)` | — |
 | Money → integer cents | `cents(x)` (mirrors `pipeline/util.cents`) | — |
 

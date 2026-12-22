@@ -317,6 +317,46 @@ async function main() {
       errors.push({ tab: 'dashboard', detail });
     }
 
+    // --- an assistant's suggestion: shown as data, applied only by the click --------------
+    activeTab = 'review';
+    try {
+      const suggest = spawnSync(PYTHON, ['-B', '-c', `
+from pipeline import proposals, store
+year = 2026
+closed = {m for m, state in store.months_state(year).items() if state == "closed"}
+txn = next(t for t in store.effective_year(year) if t["kind"] == "normal" and t["amount_eur"] < 0
+           and t["status"] != "confirmed" and t["date"][:7] not in closed and t["category"] != "core-living/groceries")
+proposals.add(*proposals.category_change([txn["id"]], "core-living/groceries"),
+              reason='<img src=x onerror="window.__xss=2">')
+print(txn["id"])`], { cwd: PROJECT, env: { ...process.env, FA_ROOT: sandbox }, encoding: 'utf8' });
+      if (suggest.status !== 0) throw new Error(suggest.stderr);
+      const suggested = suggest.stdout.trim();
+      const categoryNow = () => page.evaluate(async id => (await (await fetch('/api/transactions?year=2026')).json())
+        .items.find(t => t.id === id).category, suggested);
+      await page.goto(`${baseUrl}/?smoke=assistant#review`, { waitUntil: 'networkidle', timeout: 15000 });
+      const card = page.locator('.assistant-card');
+      await card.waitFor({ timeout: 10000 });
+      if (await page.locator('.assistant-card img').count()) throw new Error("the assistant's words became markup");
+      if (await categoryNow() === 'core-living/groceries') throw new Error('a suggestion changed the ledger by itself');
+      await page.screenshot({ path: path.join(SCREENSHOTS, 'assistant-suggestion.png'), animations: 'disabled' });
+      await card.locator('.assistant-approve').click();
+      await card.waitFor({ state: 'detached', timeout: 10000 });
+      if (await categoryNow() !== 'core-living/groceries') throw new Error('approving did not apply the suggestion');
+
+      await page.goto(`${baseUrl}/?smoke=assistant#settings`, { waitUntil: 'networkidle', timeout: 15000 });
+      await page.evaluate(() => setSettingsArea('assistant'));
+      await page.locator('#assistant-access .seg-option.selected[data-value="off"]').waitFor({ timeout: 10000 });
+      if (await page.locator('.copy-block').count()) throw new Error('connection text is offered while access is off');
+      await page.locator('#assistant-access .seg-option[data-value="totals"]').click();
+      await page.locator('.copy-block').first().waitFor({ timeout: 10000 });
+      JSON.parse(await page.locator('.copy-block pre').first().textContent());
+      await page.screenshot({ path: path.join(SCREENSHOTS, 'settings-assistant.png'), fullPage: true, animations: 'disabled' });
+    } catch (error) {
+      const detail = `assistant: ${error.stack || error.message}`;
+      results.get('review').errors.push(detail);
+      errors.push({ tab: 'review', detail });
+    }
+
     activeTab = 'transactions';
     try {
       await page.goto(`${baseUrl}/?smoke=interaction#transactions`, { waitUntil: 'networkidle', timeout: 15000 });

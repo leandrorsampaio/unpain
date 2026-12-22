@@ -54,7 +54,20 @@ exe = EXE(
     icon=ICON,
     upx=False,
 )
-coll = COLLECT(exe, a.binaries, a.datas, name="UnPAIN", upx=False)
+# The program an AI app starts (Settings › AI assistant). The same code under another name:
+# launcher.main() looks at the name. A console program, because it talks over stdin and stdout,
+# which a window app does not have on Windows.
+assistant = EXE(
+    pyz,
+    a.scripts,
+    [],
+    exclude_binaries=True,
+    name="unpain-mcp",
+    console=True,
+    icon=ICON,
+    upx=False,
+)
+coll = COLLECT(exe, assistant, a.binaries, a.datas, name="UnPAIN", upx=False)
 
 if sys.platform == "darwin":
     app = BUNDLE(
@@ -65,6 +78,7 @@ if sys.platform == "darwin":
         version=VERSION,
         info_plist={
             "CFBundleDisplayName": "UnPAIN",
+            "CFBundleExecutable": "UnPAIN",     # not unpain-mcp, which is in the bundle too
             "CFBundleShortVersionString": VERSION,
             "NSHighResolutionCapable": True,
             # The window sits behind the browser all day. App Nap would then throttle the

@@ -1,8 +1,8 @@
 # Security policy
 
 UnPAIN is a **self-hosted, offline-first** application. It has no cloud backend, no accounts, and no
-telemetry. Your financial data never leaves the machine that you run it on. That design also shapes
-its threat model. Understand the threat model before you expose the app beyond `localhost`.
+telemetry. UnPAIN does not send your financial data anywhere. The one way out is an AI assistant that
+you connect yourself (see below). That design also shapes its threat model. Understand the threat model before you expose the app beyond `localhost`.
 
 ## Threat model — read this before you run it on a network
 
@@ -27,6 +27,16 @@ oversight.
   If you need remote access, put it behind a VPN or an authenticating reverse proxy that you operate.
 - An **optional server-enforced app lock** exists (off by default) as a light convenience gate. It
   is **not** a substitute for network isolation. Do not rely on it as a security boundary.
+
+- **AI assistant (opt-in).** `unpain_mcp.py` gives an AI app read access, at the level that the
+  household chose in Settings: off (default), totals, or transactions. It opens no port. What it
+  returns goes to the provider of the assistant. It removes IBANs and long numbers, but merchants,
+  amounts, and notes are personal data too. The setting limits the assistant. It is not a lock
+  against a person or a program that can already read your files.
+- **Prompt injection.** Bank texts are written by strangers and can try to steer an assistant. Thus
+  the assistant has no tool that changes the ledger. It can only write a suggestion, and the Review
+  page shows the effect that UnPAIN calculated, not the words of the assistant. An injected text can
+  still mislead the assistant, or make it use other tools that you gave it, such as web access.
 
 ## What the app does protect
 

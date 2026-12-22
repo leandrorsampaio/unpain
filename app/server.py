@@ -29,9 +29,9 @@ from pydantic import BaseModel
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from pipeline import anchors, anomalies, audit, balances, bundle, closings, coverage, doctor, export_meta, extraction, format_lint, fx_audit, ingest, restore as restore_service, networth, overview, recurring, rules_engine, schemas, settle, store, transfers  # noqa: E402
+from pipeline import anchors, anomalies, assistant_setup, audit, balances, bundle, choices, closings, coverage, doctor, export_meta, extraction, format_lint, fx_audit, ingest, restore as restore_service, networth, overview, proposals, recurring, rules_engine, schemas, settle, store, transfers  # noqa: E402
 from pipeline.mutation_lock import async_mutation_lock, mutation_lock  # noqa: E402
-from pipeline.util import DATA, ICON_NAME, INBOX, ROOT, RULES, cents, load_config, read_json, write_json, load_accounts  # noqa: E402
+from pipeline.util import DATA, ICON_NAME, INBOX, ROOT, ASSISTANT_ACCESS, RULES, cents, load_config, read_json, write_json, load_accounts  # noqa: E402
 
 app = FastAPI(title="FamilyAccountability")
 
@@ -1864,77 +1864,20 @@ class Decision(BaseModel):
     fields: dict
 
 
-DECISION_FIELDS = {"category", "sharing", "income_owner", "tax_bucket", "tax_confirmed",
-                   "tax_owner", "year_cost", "splits", "note", "receipt", "attachments",
-                   "account", "kind", "force_review"}
-
-
 def _decision_options():
-    categories = read_json(RULES / "categories.json")["categories"]
-    category_slugs = {"%s/%s" % (group["slug"], sub["slug"])
-                      for group in categories for sub in group.get("subs", [])}
-    category_slugs.add("auto:items")
-    tax_slugs = {bucket["slug"] for bucket in read_json(RULES / "tax-buckets.json")["buckets"]}
-    accounts, _ = load_accounts()
-    people = _people()
-    return category_slugs, tax_slugs, set(accounts), people
+    return choices.decision_options()
+
+
+def _refuse(check, *args, **kwargs):
+    """Run a check from pipeline/choices.py and answer a refusal with HTTP 400."""
+    try:
+        return check(*args, **kwargs)
+    except choices.Invalid as exc:
+        raise HTTPException(400, str(exc)) from exc
 
 
 def _validate_decision_fields(fields, raw, options=None):
-    unknown = sorted(set(fields) - DECISION_FIELDS)
-    if unknown:
-        raise HTTPException(400, "Unknown decision field(s): %s" % ", ".join(unknown))
-    categories, tax_buckets, accounts, people = options or _decision_options()
-    sharings = {"shared", "out-of-scope"} | {"personal:" + p for p in people}
-
-    def valid_category(value, label="category"):
-        if value is not None and value not in categories:
-            raise HTTPException(400, "%s '%s' does not exist" % (label, value))
-
-    def valid_sharing(value, label="sharing"):
-        if value not in sharings:
-            raise HTTPException(400, "%s must be shared, out-of-scope, or personal:<person>" % label)
-
-    valid_category(fields.get("category"))
-    if "sharing" in fields:
-        valid_sharing(fields["sharing"])
-    if "income_owner" in fields and fields["income_owner"] not in people + ["couple", None]:
-        raise HTTPException(400, "income_owner must be one of %s or couple" % people)
-    if "tax_owner" in fields and fields["tax_owner"] not in people + [None]:
-        raise HTTPException(400, "tax_owner must be one of %s" % people)
-    if "account" in fields and fields["account"] not in accounts:
-        raise HTTPException(400, "Unknown account '%s'" % fields["account"])
-    if "tax_bucket" in fields and fields["tax_bucket"] is not None and fields["tax_bucket"] not in tax_buckets:
-        raise HTTPException(400, "Unknown tax bucket '%s'" % fields["tax_bucket"])
-    if "kind" in fields and fields["kind"] not in ("normal", "internal-transfer"):
-        raise HTTPException(400, "kind must be normal or internal-transfer")
-    for flag in ("tax_confirmed", "year_cost", "force_review"):
-        if flag in fields and not isinstance(fields[flag], bool):
-            raise HTTPException(400, "%s must be true or false" % flag)
-
-    if "splits" in fields and fields["splits"] is not None:
-        splits = fields["splits"]
-        if not isinstance(splits, list) or not splits:
-            raise HTTPException(400, "splits must be a non-empty list")
-        total = 0
-        for index, part in enumerate(splits, 1):
-            if not isinstance(part, dict) or "amount" not in part:
-                raise HTTPException(400, "split %d must include an amount" % index)
-            try:
-                total += cents(part["amount"])
-            except (TypeError, ValueError):
-                raise HTTPException(400, "split %d has an invalid amount" % index)
-            valid_category(part.get("category"), "split %d category" % index)
-            sharing = part.get("sharing") or fields.get("sharing") or "shared"
-            valid_sharing(sharing, "split %d sharing" % index)
-            if not part.get("category") and sharing != "out-of-scope":
-                raise HTTPException(400, "split %d needs a category or out-of-scope sharing" % index)
-            bucket = part.get("tax_bucket")
-            if bucket is not None and bucket not in tax_buckets:
-                raise HTTPException(400, "split %d has unknown tax bucket '%s'" % (index, bucket))
-        if total != cents(raw["amount_eur"]):
-            raise HTTPException(400, "split amounts sum to %.2f, expected %.2f" %
-                                (total / 100.0, cents(raw["amount_eur"]) / 100.0))
+    _refuse(choices.check_decision, fields, raw, options=options)
 
 
 def _reconcile_transfers(year):
@@ -2027,42 +1970,8 @@ class RulePayload(BaseModel):
     scope: str = "family"  # family | <person>
 
 
-RULE_MATCH_FIELDS = ("counterparty", "purpose", "any")
-RULE_MIN_PATTERN = 3      # same floor as the UI: shorter patterns over-match the whole history
-
-
-def _validate_rule(*, pattern=None, field=None, category=None, sharing=None,
-                   tax_bucket=None, action=None, scope=None):
-    """One definition of a valid rule, shared by create and update.
-
-    A rule is retroactive by nature — it applies to every transaction already in the
-    store and every one still to come. Creation used to check `scope` and nothing
-    else, so an empty pattern (a substring of every string) reclassified the whole
-    history in one POST, and a category that does not exist could be written into a
-    rule that every screen then had to cope with. Update checked all of it. The two
-    paths write the same file, so they answer to the same rules.
-
-    Every argument is optional because update is a patch: None means "not being set".
-    """
-    people = _people()
-    if scope is not None and scope not in ["family"] + people:
-        raise HTTPException(400, "scope must be 'family' or one of %s" % people)
-    if pattern is not None and len((pattern or "").strip()) < RULE_MIN_PATTERN:
-        raise HTTPException(400, "pattern must contain at least %d characters" % RULE_MIN_PATTERN)
-    if field is not None and field not in RULE_MATCH_FIELDS:
-        raise HTTPException(400, "field must be counterparty, purpose or any")
-    if sharing is not None and sharing not in {"shared", "out-of-scope"} | {"personal:" + p for p in people}:
-        raise HTTPException(400, "sharing must be shared, out-of-scope, or personal:<person>")
-    if category:
-        categories, _, _, _ = _decision_options()
-        if category not in categories:
-            raise HTTPException(400, "category '%s' does not exist" % category)
-    if tax_bucket:
-        tax_slugs = {bucket["slug"] for bucket in read_json(RULES / "tax-buckets.json")["buckets"]}
-        if tax_bucket not in tax_slugs:
-            raise HTTPException(400, "Unknown tax bucket '%s'" % tax_bucket)
-    if action is not None and action not in ("review", ""):
-        raise HTTPException(400, "action must be 'review' or empty")
+def _validate_rule(**fields):
+    _refuse(choices.check_rule, **fields)
 
 
 @app.post("/api/rule")
@@ -2096,6 +2005,89 @@ def add_rule(r: RulePayload):
             rule["note"] = r.note
     rules_engine.add_rule(rule)
     return {"ok": True, "rule": rule}
+
+
+# ---- AI assistant (see pipeline/assistant.py) ----
+# The assistant itself never talks to this server: its app starts unpain_mcp.py, which reads the
+# files. What is here is the person's side: what it may read, and a verdict on what it suggested.
+
+@app.get("/api/assistant")
+def assistant_view():
+    access = (load_config().get("assistant") or {}).get("access", "off")
+    return {"access": access, "setup": assistant_setup.describe()}
+
+
+class AssistantAccess(BaseModel):
+    access: str
+
+
+@app.post("/api/assistant-access")
+def assistant_access(a: AssistantAccess):
+    if a.access not in ASSISTANT_ACCESS:
+        raise HTTPException(400, "access must be one of %s" % (ASSISTANT_ACCESS,))
+    cfg = load_config()
+    if a.access == "off":
+        cfg.pop("assistant", None)
+    else:
+        cfg["assistant"] = {"access": a.access}
+    write_json(ROOT / "config.json", cfg)
+    return {"ok": True, "access": a.access}
+
+
+@app.get("/api/suggestions")
+def suggestions_list():
+    """Every waiting suggestion with what approving it would do. Not per year: a rule has none,
+    and a suggestion for another year must not wait where nobody looks."""
+    return {"items": proposals.pending()}
+
+
+@app.get("/api/suggestions-count")
+def suggestions_count():
+    return {"count": len(proposals.pending())}
+
+
+class SuggestionVerdict(BaseModel):
+    id: str
+    seen: str = ""      # effect.seen, as the page showed it
+
+
+def _waiting_suggestion(suggestion_id):
+    try:
+        record = proposals.load(suggestion_id)
+    except KeyError:
+        raise HTTPException(404, "unknown suggestion") from None
+    if record["status"] != "pending":
+        raise HTTPException(409, "This suggestion was already answered.")
+    return record
+
+
+@app.post("/api/suggestion-approve")
+def suggestion_approve(v: SuggestionVerdict):
+    """Do what the page showed, through the same handlers a manual edit uses.
+
+    They validate again, refuse closed months and re-run transfer detection. The suggestion is
+    marked last: a crash in between leaves it waiting with nothing left to change, and a
+    suggestion that changes nothing is not shown.
+    """
+    record = _waiting_suggestion(v.id)
+    effect = proposals.effect(record)
+    if not effect["applies"] or effect["seen"] != v.seen:
+        raise HTTPException(409, "The data changed since this was shown. Reload the page and look again.")
+    change = record["change"]
+    if record["kind"] == "rule":
+        add_rule(RulePayload(**change))
+    else:
+        decisions_bulk(DecisionsBulk(year=change["year"], items=[
+            {"id": txn_id, "fields": fields} for txn_id, fields in proposals.decision_fields(record).items()]))
+    proposals.resolve(v.id, "approved")
+    return {"ok": True, "changed": effect["changed"]}
+
+
+@app.post("/api/suggestion-reject")
+def suggestion_reject(v: SuggestionVerdict):
+    _waiting_suggestion(v.id)
+    proposals.resolve(v.id, "rejected")
+    return {"ok": True}
 
 
 @app.get("/api/rules")

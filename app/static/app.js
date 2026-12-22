@@ -52,6 +52,7 @@ const API_QUIET = new Set([
   '/api/anchor', '/api/anchor-delete',   // the balances dialog counts what it wrote
   '/api/decisions-bulk', '/api/decisions-clear-bulk',   // bulk reports how many it touched
   '/api/doctor', '/api/category-usage', '/api/ingest/staging', '/api/ingest/uploads',
+  '/api/assistant-access',    // the page itself shows the new state
   '/api/rule-apply',          // shows a preview, not a write
   '/api/unlock', '/api/lock', '/api/setup',   // the screen itself changes
   '/api/restore', '/api/delete-year', '/api/feedback',  // bespoke messages, some with a reload
@@ -68,6 +69,8 @@ const API_MESSAGES = {
   '/api/rule-update': 'Rule saved.',
   '/api/rule': 'Rule saved.',
   '/api/rule-delete': 'Rule deleted.',
+  '/api/suggestion-approve': 'Suggestion approved.',
+  '/api/suggestion-reject': 'Suggestion rejected.',
   '/api/category-add': 'Category added.',
   '/api/category-rename': 'Category renamed.',
   '/api/category-delete': 'Category archived.',
@@ -111,11 +114,12 @@ function setReviewBadge(count) {
 async function refreshReviewBadge(id, tab, year) {
   // Detected transfers wait for confirmation too, and they are the queue nobody
   // would think to look for: an excluded transaction shows up nowhere else.
-  const [review, transfers] = await Promise.all([
+  const [review, transfers, assistant] = await Promise.all([
     cachedYearData('review-count', `/api/review-count?year=${year}`),
     cachedYearData('transfers-count', `/api/transfers-pending-count?year=${year}`),
+    cachedYearData('assistant-count', '/api/suggestions-count'),
   ]);
-  if (renderIsCurrent(id, tab, year)) setReviewBadge(review.count + transfers.count);
+  if (renderIsCurrent(id, tab, year)) setReviewBadge(review.count + transfers.count + assistant.count);
 }
 
 /* ---------- boot ---------- */
@@ -4463,6 +4467,81 @@ function transferCard(group) {
     </div>`;
 }
 
+/* ---------- suggestions from an AI assistant ----------
+   Cards in Review. What a card says will happen is the server's own calculation (`effect`), never
+   the assistant's description; the assistant's words are shown as its reason and nothing more.
+   `effect.seen` goes back with the click, so an approval is always for what was on the screen. */
+function assistantState(view) {
+  if (view.splits.length) {
+    return view.splits.map(p => `${fmt(p.amount)} ${p.category ? catBadge(p.category) : ''} ${shareBadge(p.sharing)}${p.note ? ` <span style="color:var(--ink2)">${esc(p.note)}</span>` : ''}`).join('<br>');
+  }
+  const owner = view.income_owner ? ` <span class="chip">${view.income_owner === 'couple' ? T('Both (couple)') : personLabel(view.income_owner)}</span>` : '';
+  return `${catBadge(view.category)} ${shareBadge(view.sharing)}${owner}${view.note ? ` <span style="color:var(--ink2)">${esc(view.note)}</span>` : ''}`;
+}
+
+function assistantRow(row) {
+  return `<div class="assistant-row">
+      <div class="flex items-center gap-3 flex-wrap">
+        <span style="color:var(--ink2)">${fmtDate(row.date, true)}</span>
+        <b style="font-variant-numeric:tabular-nums">${fmt(row.amount_eur)}</b>
+        ${transactionLink(row.id, row.counterparty || row.purpose || '—', row.date.slice(0, 4))}
+      </div>
+      <div class="assistant-change"><div>${assistantState(row.before)}</div><md-icon>arrow_forward</md-icon><div>${assistantState(row.after)}</div></div>
+    </div>`;
+}
+
+const RULE_FIELD_LABELS = { counterparty: 'Counterparty', purpose: 'Purpose', any: 'Counterparty or purpose' };
+
+function assistantCard(item) {
+  const { change, effect } = item;
+  let title = item.kind === 'split' ? T('Split a transaction') : T('Categorize {n} transactions', { n: effect.matched });
+  let detail = '';
+  if (item.kind === 'rule') {
+    title = T('New rule');
+    const who = change.scope === 'family' ? '' : ` · ${T('only accounts of {name}', { name: personLabel(change.scope) })}`;
+    detail = `<div class="mb-2">${esc(T(RULE_FIELD_LABELS[change.field]))}: <b>“${esc(change.pattern)}”</b>${who} →
+        ${change.action === 'review' ? `<span class="chip">${T('Always ask me')}</span>` : `${catBadge(change.category)} ${shareBadge(change.sharing)}`}</div>
+      <div class="type-body-small mb-2">${T('It decides {matched} transactions of all years, and {changed} of them change now. It also applies to future ones.', { matched: effect.matched, changed: effect.changed })}</div>
+      ${effect.changed_closed ? `<div class="type-body-small mb-2" style="color:var(--on-warn-container)">${T('{n} of the changes are in closed months.', { n: effect.changed_closed })}</div>` : ''}`;
+  }
+  const more = effect.changed - effect.rows.length;
+  const closed = effect.problem === 'closed';
+  return `<div class="card p-4 mb-3 assistant-card" data-id="${esc(item.id)}" data-seen="${esc(effect.seen)}">
+      <div class="type-title mb-2">${title}</div>
+      ${detail}
+      ${effect.rows.map(assistantRow).join('')}
+      ${more > 0 ? `<div class="type-body-small mt-1" style="color:var(--ink2)">${T('and {n} more', { n: more })}</div>` : ''}
+      ${item.reason ? `<div class="type-body-small mt-3" style="color:var(--ink2)">${T('Its reason:')} “${esc(item.reason)}”</div>` : ''}
+      <div class="flex gap-2 items-center flex-wrap mt-3">
+        <md-filled-button class="assistant-approve" ${closed ? 'disabled' : ''}><md-icon slot="icon">check</md-icon>${T('Approve')}</md-filled-button>
+        <md-outlined-button class="assistant-reject"><md-icon slot="icon">close</md-icon>${T('Reject')}</md-outlined-button>
+        ${closed ? `<span class="type-body-small" style="color:var(--ink2)">${T('Month is closed. Reopen it to approve this.')}</span>` : ''}
+      </div>
+    </div>`;
+}
+
+function assistantReviewSection(items) {
+  if (!items.length) return '';
+  return `<section class="mb-6 assistant-section" onclick="answerSuggestion(event)">
+      <h2 class="type-title-medium mb-1">${T('From your AI assistant')}</h2>
+      <p class="type-body-small mb-3" style="color:var(--ink2)">${T('Nothing here has changed your data. UnPAIN calculated what each suggestion would do.')}</p>
+      ${items.map(assistantCard).join('')}
+    </section>`;
+}
+
+async function answerSuggestion(event) {
+  const button = event.target.closest('.assistant-approve, .assistant-reject');
+  if (!button || button.disabled) return;
+  const card = button.closest('.assistant-card');
+  card.querySelectorAll('md-filled-button, md-outlined-button').forEach(b => { b.disabled = true; });
+  const verdict = button.classList.contains('assistant-approve') ? 'approve' : 'reject';
+  try {
+    await api(`/api/suggestion-${verdict}`, { id: card.dataset.id, seen: card.dataset.seen });
+  } catch (_) { /* api() has already said why; the fresh list below shows where things stand */ }
+  invalidateYearCache();
+  render();
+}
+
 function transfersReviewSection(data) {
   const pending = (data.items || []).filter(g => g.status === 'pending');
   if (!pending.length) return '';
@@ -4761,17 +4840,19 @@ async function renderReview(renderId = state.renderId) {
   const year = state.year;
   window._reviewExpanded = window._reviewExpanded || new Set();
   window._decided = {};   // ids split / out-of-scoped in this render (skipped by applyGroup)
-  const [{ items }, transfers, suggestions] = await Promise.all([
+  const [{ items }, transfers, suggestions, assistant] = await Promise.all([
     cachedYearData('review', `/api/review?year=${year}`),
     cachedYearData('transfers', `/api/transfers?year=${year}`),
     cachedYearData('anomalies', `/api/anomalies?year=${year}`),
+    cachedYearData('assistant', '/api/suggestions'),
   ]);
   if (!renderIsCurrent(renderId, tab, year)) return;
   // Only high-confidence suggestions reach the badge. Lower-confidence signals are
   // worth offering and not worth a permanent number on the navigation — a badge that
   // never reaches zero stops being read (plan Decision 8).
-  setReviewBadge(items.length + transfers.pending + suggestions.counts.high);
-  const transferSection = transfersReviewSection(transfers);
+  setReviewBadge(items.length + transfers.pending + suggestions.counts.high + assistant.items.length);
+  // Both of these wait for a yes or no, so they stand together at the top.
+  const transferSection = assistantReviewSection(assistant.items) + transfersReviewSection(transfers);
   const suggestionSection = anomalyReviewSection(suggestions);
   if (!items.length) {
     $('#main').innerHTML = (transferSection || '') + (suggestionSection || '') ||
@@ -5812,6 +5893,7 @@ const SETTINGS_AREAS = [
   ['preferences', 'tune', 'Preferences'],
   ['accounting', 'calculate', 'Accounting'],
   ['data', 'inventory_2', 'Data'],
+  ['assistant', 'smart_toy', 'AI assistant'],
   ['security', 'lock', 'Security'],
 ];
 
@@ -6034,6 +6116,9 @@ async function fillSettingsArea() {
       window.location.href = '/api/backup?parts=' + sel.join(',');   // Content-Disposition download; page stays
     };
 
+  } else if (area === 'assistant') {
+    await fillAssistantArea(host);
+
   } else if (area === 'security') {
     fillSecurityArea(host);
   }
@@ -6156,6 +6241,68 @@ function fillSecurityArea(host) {
 }
 
 /* Visual map of the on-disk project folder so a user can copy files themselves (offline-first). */
+/* ---- Settings › AI assistant ---- */
+function copyBlock(text) {
+  return `<div class="copy-block"><pre>${esc(text)}</pre>
+    <md-outlined-button onclick="copyFrom(this)"><md-icon slot="icon">content_copy</md-icon>${T('Copy')}</md-outlined-button></div>`;
+}
+async function copyFrom(button) {
+  const pre = button.parentElement.querySelector('pre');
+  try {
+    await navigator.clipboard.writeText(pre.textContent);
+    showMessage(T('Copied.'));
+  } catch (_) {       // no clipboard outside localhost and https: select it, so Ctrl/Cmd+C works
+    getSelection().selectAllChildren(pre);
+    showError(T('Could not copy. The text is selected: press Ctrl+C or Cmd+C.'));
+  }
+}
+
+async function fillAssistantArea(host) {
+  const { access, setup } = await api('/api/assistant');
+  if (state.settingsArea !== 'assistant') return;
+  const steps = items => `<ol class="assistant-steps">${items.map(i => `<li>${i}</li>`).join('')}</ol>`;
+  const meaning = {
+    off: T('An AI assistant cannot read anything.'),
+    totals: T('It can read totals: income, expenses, categories, settlement, net worth. It sees no merchant and no single transaction.'),
+    full: T('It can also read transactions, and it can make suggestions. You approve or reject them on the Review page. It never sees IBANs.'),
+  };
+  const connect = `
+    ${setup.move_app_first ? `<div class="mb-4" style="color:var(--on-warn-container)">${T('Move UnPAIN to the Applications folder first, then open it again. From where it is now, the connection would break.')}</div>` : ''}
+    <h3 class="type-title mb-2">Claude Desktop</h3>
+    ${steps([
+      T('In Claude, open Settings, then Developer, then click Edit Config. It shows the file claude_desktop_config.json.'),
+      T('Open the file in a text editor and paste this. If the file already has text, see the guide.'),
+      T('Quit Claude completely and open it again.')])}
+    ${copyBlock(setup.claude_desktop)}
+    <h3 class="type-title mb-2 mt-6">Claude Code</h3>
+    ${steps([T('Paste this in a terminal.')])}
+    ${copyBlock(setup.claude_code)}
+    <h3 class="type-title mb-2 mt-6">${T('Another app')}</h3>
+    ${steps([T('It must support MCP servers that run on this computer (“stdio”). Give it this command, arguments and environment variable:')])}
+    ${copyBlock([setup.command, ...setup.args, `FA_ROOT=${setup.env.FA_ROOT}`].join('\n'))}`;
+  host.innerHTML = `<div class="flex flex-col gap-6">
+    ${settingsSection(T('What it may read'), T('Connect an AI assistant that you already use, and ask it about your money. It is off until you turn it on.'), `
+      ${segControl('assistant-access', [['off', T('Off')], ['totals', T('Totals only')], ['full', T('Totals and transactions')]], access)}
+      <div class="type-body-small">${meaning[access]}</div>`)}
+    ${settingsSection(T('Before you turn it on'), '', `<ul class="assistant-steps">
+      <li>${T('What the assistant reads goes to the company that runs it. UnPAIN itself sends nothing.')}</li>
+      <li>${T('These are the finances of two people. Decide together.')}</li>
+      <li>${T('The app lock does not apply to it. This setting does.')}</li></ul>`)}
+    ${access === 'off' ? '' : settingsSection(T('Connect it'), T('Do this once, on this computer.'), connect)}
+    ${access === 'off' ? '' : settingsSection(T('Then ask'), '', `<ul class="assistant-steps">
+      <li>${T('“Why was March so expensive?”')}</li>
+      <li>${T('“Explain our settlement for last year.”')}</li>
+      ${access === 'full' ? `<li>${T('“Which subscriptions do we pay for, and what do they cost in a year?”')}</li>
+      <li>${T('“Go through my review queue and suggest categories.”')}</li>` : ''}</ul>`)}
+    <div><a href="https://github.com/leandrorsampaio/unpain/blob/main/docs/AI-ASSISTANT.md" target="_blank" rel="noopener">${T('Read the full guide')}</a></div>
+  </div>`;
+  // In `host`, not in the page: a second render may have replaced this one while it was loading.
+  host.querySelector('#assistant-access').addEventListener('change', async event => {
+    try { await api('/api/assistant-access', { access: readSeg(event.currentTarget) }); } catch (_) { /* shown by api() */ }
+    fillAssistantArea(host);
+  });
+}
+
 function folderTreeHtml() {
   const root = state.meta.root || 'FamilyAccountability';
   const name = root.split('/').filter(Boolean).pop() || 'FamilyAccountability';
@@ -6172,6 +6319,7 @@ function folderTreeHtml() {
     ${row(1, 'folder', 'receipts/', T('attachments & receipt PDFs'))}
     ${row(1, 'folder', 'inbox/', T('raw imported bank files'))}
     ${row(1, 'folder', 'feedback/', T('your notes and their files'))}
+    ${row(1, 'folder', 'suggestions/', T('what your AI assistant suggested'))}
     ${row(1, 'folder', 'backups/', T('the backup zips you download'), true)}
   </div>`;
 }

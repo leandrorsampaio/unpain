@@ -10,6 +10,13 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **Use UnPAIN with your AI assistant.** Connect Claude Desktop, Claude Code, or another app that
+  supports MCP, and ask about your money. You choose what it may read: nothing (the default), totals,
+  or transactions. It never gets IBANs. Settings → AI assistant shows what to copy, and
+  [the guide](docs/AI-ASSISTANT.md) explains each step.
+- **Suggestions that you approve.** The assistant can suggest a category, a split, or a rule. It
+  cannot change your data. The Review page shows what each suggestion would do, and you approve or
+  reject it.
 - **Your data can live in its own folder.** Write the path in a file with the name `.data-folder`, and
   `start.sh` and the macOS launcher use that folder. If the folder is missing, they stop and say so.
 

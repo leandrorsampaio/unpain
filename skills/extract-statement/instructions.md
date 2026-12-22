@@ -5,6 +5,7 @@ You are extracting transactions from a bank/broker statement PDF that has no CSV
 
 ## Input
 A PDF in `inbox/` named `<account-id>__<anything>.pdf`, where `<account-id>` exists in `data/accounts.json`.
+`inbox/` and `data/` are in the data folder: `$FA_ROOT`, else the path in `.data-folder`, else this folder.
 
 ## Procedure
 1. Read the PDF. Identify: the statement period, the **opening balance**, the **closing balance**, and every transaction line.

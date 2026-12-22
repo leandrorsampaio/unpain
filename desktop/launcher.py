@@ -626,6 +626,17 @@ def self_test(report_path):
                 source = os.environ.get("SSL_CERT_FILE") or ssl.get_default_verify_paths().cafile
                 check("TLS root certificates bundled", roots > 0, "%d roots from %s" % (roots, source))
 
+            # The AI-assistant program, started the way an AI app starts it.
+            status, body = call("GET", "/api/assistant")
+            setup = json.loads(body)["setup"] if status == 200 else {}
+            call("POST", "/api/assistant-access", {"access": "totals"})
+            question = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                                   "params": {"name": "household", "arguments": {}}}) + "\n"
+            answer = subprocess.run([setup["command"], *setup["args"]], input=question.encode(), timeout=120,
+                                    env=dict(os.environ, **setup["env"]), capture_output=True)
+            check("AI assistant server answers", b"Alex" in answer.stdout,
+                  (answer.stdout + answer.stderr)[-400:].decode("utf-8", "replace"))
+
             # The local-only guard, as a browser would meet it.
             status, _ = call("GET", "/api/meta", headers={"Host": "attacker.example"})
             check("foreign Host refused", status == 403, status)
@@ -662,8 +673,22 @@ def self_test(report_path):
     return 0 if ok else 1
 
 
+def serve_assistant():
+    """The second program in the bundle, unpain-mcp: an AI app starts it and talks to it over
+    stdin and stdout. No window, no web server, no lock; it works with UnPAIN open or closed."""
+    root = data_root()
+    if not root.is_dir():
+        print("The data folder does not exist: %s" % root, file=sys.stderr)
+        return 1
+    os.environ["FA_ROOT"] = str(root)
+    from pipeline import mcp_server     # after FA_ROOT: pipeline.util reads it at import
+    return mcp_server.serve(build_version() or "source")
+
+
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
+    if FROZEN and Path(sys.executable).stem == "unpain-mcp":
+        return serve_assistant()
     if argv[:1] == ["--self-test"]:
         return self_test(argv[1] if len(argv) > 1 else "unpain-self-test.json")
 

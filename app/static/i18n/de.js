@@ -1201,4 +1201,65 @@ I18N.register('de', {
   'Backup made': 'Backup',
   'This format has never been checked against a real statement from this bank. Review the transactions after importing.':
     'Dieses Format wurde nie gegen einen echten Kontoauszug dieser Bank geprüft. Prüfe die Buchungen nach dem Import.',
+
+  // ---- AI assistant: suggestion cards and Settings › AI assistant ----
+  'AI assistant': 'KI-Assistent',
+  'Suggestion approved.': 'Vorschlag angenommen.',
+  'Suggestion rejected.': 'Vorschlag abgelehnt.',
+  'From your AI assistant': 'Von deinem KI-Assistenten',
+  'Nothing here has changed your data. UnPAIN calculated what each suggestion would do.':
+    'Nichts davon hat deine Daten geändert. UnPAIN hat berechnet, was jeder Vorschlag bewirken würde.',
+  'Categorize {n} transactions': '{n} Buchungen kategorisieren',
+  'Split a transaction': 'Eine Buchung aufteilen',
+  'New rule': 'Neue Regel',
+  'only accounts of {name}': 'nur Konten von {name}',
+  'Counterparty or purpose': 'Empfänger oder Verwendungszweck',
+  'Always ask me': 'Immer nachfragen',
+  'It decides {matched} transactions of all years, and {changed} of them change now. It also applies to future ones.':
+    'Sie bestimmt {matched} Buchungen aus allen Jahren, {changed} davon ändern sich jetzt. Sie gilt auch für künftige.',
+  '{n} of the changes are in closed months.': '{n} der Änderungen liegen in abgeschlossenen Monaten.',
+  'and {n} more': 'und {n} weitere',
+  'Its reason:': 'Begründung:',
+  'Approve': 'Annehmen',
+  'Reject': 'Ablehnen',
+  'Month is closed. Reopen it to approve this.': 'Der Monat ist abgeschlossen. Öffne ihn wieder, um dies anzunehmen.',
+  'what your AI assistant suggested': 'was dein KI-Assistent vorgeschlagen hat',
+  'What it may read': 'Was er lesen darf',
+  'Connect an AI assistant that you already use, and ask it about your money. It is off until you turn it on.':
+    'Verbinde einen KI-Assistenten, den du schon nutzt, und frag ihn nach eurem Geld. Der Zugriff ist aus, bis du ihn einschaltest.',
+  'Off': 'Aus',
+  'Totals only': 'Nur Summen',
+  'Totals and transactions': 'Summen und Buchungen',
+  'An AI assistant cannot read anything.': 'Ein KI-Assistent kann nichts lesen.',
+  'It can read totals: income, expenses, categories, settlement, net worth. It sees no merchant and no single transaction.':
+    'Er kann Summen lesen: Einnahmen, Ausgaben, Kategorien, Ausgleich, Vermögen. Er sieht keinen Händler und keine einzelne Buchung.',
+  'It can also read transactions, and it can make suggestions. You approve or reject them on the Review page. It never sees IBANs.':
+    'Er kann auch Buchungen lesen und Vorschläge machen. Du nimmst sie auf der Seite „Prüfen“ an oder lehnst sie ab. IBANs sieht er nie.',
+  'Before you turn it on': 'Bevor du ihn einschaltest',
+  'What the assistant reads goes to the company that runs it. UnPAIN itself sends nothing.':
+    'Was der Assistent liest, geht an die Firma, die ihn betreibt. UnPAIN selbst sendet nichts.',
+  'These are the finances of two people. Decide together.': 'Es sind die Finanzen von zwei Personen. Entscheidet gemeinsam.',
+  'The app lock does not apply to it. This setting does.': 'Die App-Sperre gilt für ihn nicht. Diese Einstellung schon.',
+  'Connect it': 'Verbinden',
+  'Do this once, on this computer.': 'Einmalig, auf diesem Computer.',
+  'Move UnPAIN to the Applications folder first, then open it again. From where it is now, the connection would break.':
+    'Verschiebe UnPAIN zuerst in den Ordner „Programme“ und öffne es neu. Vom jetzigen Ort aus würde die Verbindung abbrechen.',
+  'In Claude, open Settings, then Developer, then click Edit Config. It shows the file claude_desktop_config.json.':
+    'Öffne in Claude die Einstellungen, dann „Developer“ (Entwickler), und klicke auf „Edit Config“. Das zeigt die Datei claude_desktop_config.json.',
+  'Open the file in a text editor and paste this. If the file already has text, see the guide.':
+    'Öffne die Datei in einem Texteditor und füge das ein. Steht schon etwas darin, hilft die Anleitung.',
+  'Quit Claude completely and open it again.': 'Beende Claude vollständig und öffne es wieder.',
+  'Paste this in a terminal.': 'Füge das in ein Terminal ein.',
+  'Another app': 'Eine andere App',
+  'It must support MCP servers that run on this computer (“stdio”). Give it this command, arguments and environment variable:':
+    'Sie muss MCP-Server unterstützen, die auf diesem Computer laufen („stdio“). Trage dort diesen Befehl, die Argumente und die Umgebungsvariable ein:',
+  'Copy': 'Kopieren',
+  'Copied.': 'Kopiert.',
+  'Could not copy. The text is selected: press Ctrl+C or Cmd+C.': 'Kopieren ging nicht. Der Text ist markiert: Drücke Strg+C oder Cmd+C.',
+  'Then ask': 'Dann frag',
+  '“Why was March so expensive?”': '„Warum war der März so teuer?“',
+  '“Explain our settlement for last year.”': '„Erkläre unseren Ausgleich für das letzte Jahr.“',
+  '“Which subscriptions do we pay for, and what do they cost in a year?”': '„Welche Abos bezahlen wir, und was kosten sie im Jahr?“',
+  '“Go through my review queue and suggest categories.”': '„Geh meine offenen Buchungen durch und schlage Kategorien vor.“',
+  'Read the full guide': 'Zur ganzen Anleitung',
 });

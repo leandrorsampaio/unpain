@@ -13,7 +13,7 @@ import json
 import os
 import sys
 
-WATCHED = ["data", "rules", "inbox", "receipts", "config.json"]
+WATCHED = ["data", "rules", "inbox", "receipts", "suggestions", "config.json"]
 
 def digest(path, size):
     """Content hash, so a change that preserves mtime and size is still a change.

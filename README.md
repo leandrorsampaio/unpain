@@ -8,7 +8,7 @@
 UnPAIN is a self-hosted, offline-first expense tracker for **two-person households**. You drop your
 bank CSV exports in a folder, review a short queue in the browser, and get monthly and yearly
 dashboards, an income-proportional settlement between partners, and a German tax evidence pack. Your
-financial data never leaves your machine.
+financial data stays on your machine.
 
 > **Why it exists, who it's for, and screenshots → [the website](https://leandrorsampaio.github.io/unpain/).**
 > This README is the technical reference.
@@ -25,6 +25,8 @@ financial data never leaves your machine.
   true-up after Dec 31.
 - **Optional LLM at the edges.** CLI-agent skills propose rules for unseen merchants and extract
   PDF-only statements, gated by balance reconciliation. No API keys, no vendor lock-in.
+- **Ask your AI assistant (optional).** Connect Claude or another MCP app, ask about your money, and
+  let it suggest categories that you approve. Off by default.
 - **Private by design.** No cloud, no telemetry, no login. Fully offline.
 - **German tax pack (optional).** Refund-relevant spending, bucketed for ELSTER or a Steuerberater.
 
@@ -130,6 +132,16 @@ synthetic data and serves it. Your real data stays untouched.
 
 A new year needs no setup. Transactions go into `data/<year>/` by their date. Your rules and
 categories carry over automatically.
+
+## Use it with an AI assistant
+
+Go to **Settings → AI assistant**, choose what the assistant may read, and copy the text that
+UnPAIN shows into your AI app. It works with Claude Desktop, Claude Code, and other apps that support
+local MCP servers. Then ask: "Why was March so expensive?"
+
+It is off by default. What the assistant reads goes to the company that runs it. It cannot change
+your data: its suggestions wait on the Review page for your approval. The full guide is
+[docs/AI-ASSISTANT.md](docs/AI-ASSISTANT.md).
 
 ## Add your bank
 

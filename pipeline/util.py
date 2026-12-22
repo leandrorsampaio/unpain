@@ -131,6 +131,10 @@ class ConfigError(ValueError):
     """config.json is missing or invalid. The message tells the user how to fix it."""
 
 
+# What an AI assistant may read, from nothing to single transactions. See pipeline/assistant.py.
+ASSISTANT_ACCESS = ("off", "totals", "full")
+
+
 def load_config():
     path = ROOT / "config.json"
     if not path.exists():
@@ -193,6 +197,11 @@ def load_config():
         tm = security.get("timeout_minutes")
         if tm is not None and (not isinstance(tm, int) or isinstance(tm, bool) or not 1 <= tm <= 1440):
             raise ConfigError("config.json 'security.timeout_minutes' must be an integer between 1 and 1440")
+    assistant = cfg.get("assistant")
+    if assistant is not None and (not isinstance(assistant, dict)
+                                  or assistant.get("access") not in ASSISTANT_ACCESS):
+        # Never read as "off": a typo must be seen, not silently grant or refuse access.
+        raise ConfigError("config.json 'assistant.access' must be one of %s" % (ASSISTANT_ACCESS,))
     styles = cfg.get("person_styles")
     if styles is not None:
         if not isinstance(styles, dict) or not set(styles) <= set(people):
