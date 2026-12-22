@@ -169,7 +169,7 @@ def package_linux(debian):
         # stack Tk draws with; the build runs on Ubuntu 22.04, hence glibc 2.35.
         "Depends: libc6 (>= 2.35), libx11-6, libxft2, libfontconfig1, libfreetype6\n"
         "Recommends: xdg-utils\n"
-        "Maintainer: UnPAIN <249798330+LeandroSampaioSolenis@users.noreply.github.com>\n"
+        "Maintainer: UnPAIN <leandro.r.sampaio@gmail.com>\n"
         "Homepage: https://github.com/leandrorsampaio/unpain\n"
         "Description: Household expense accountability for two people, fully offline\n"
         " UnPAIN keeps every transaction on this computer. Your data lives in ~/UnPAIN.\n" % debian,
