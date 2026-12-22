@@ -8,6 +8,10 @@ Detection, conservative by design:
  2. pair match: opposite EUR amounts on two of our accounts within N days,
     where both accounts belong to the same owner OR the text mentions an
     owner name (covers the monthly equalization transfer).
+
+A shop charging or refunding a card is never either side, however well the amounts fit:
+a 10 EUR refund and a 10 EUR lottery ticket on two accounts of one person are not a
+transfer. Rows carry `card_payment` when the bank's export says so.
 """
 from datetime import date
 
@@ -40,6 +44,8 @@ def evidence_holds(a, b, accounts, owner_names, window, account_of=None):
     account_of = account_of or (lambda t: t["account"])
     account_a, account_b = account_of(a), account_of(b)
     if a["id"] == b["id"] or account_a == account_b:
+        return False
+    if a.get("card_payment") or b.get("card_payment"):
         return False
     ac, bc = cents(a["amount_eur"]), cents(b["amount_eur"])
     if (ac < 0) == (bc < 0):
@@ -93,6 +99,8 @@ def mark_internal(year):
     def pair_context(n, p):
         # The corrected account, as evidence_holds reads it. Matching on the stored one
         # re-made a pair the moment its correction had released it.
+        if n.get("card_payment") or p.get("card_payment"):
+            return None
         account_p, account_n = account_of(p), account_of(n)
         if account_p == account_n or abs((_d(p["date"]) - _d(n["date"])).days) > window:
             return None

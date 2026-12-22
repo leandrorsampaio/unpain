@@ -166,7 +166,7 @@ RAW_TRANSACTION_FIELDS = {
     "fx_rate_date", "fx_rate_source", "counterparty", "purpose", "counterparty_iban",
     "force_review", "kind", "source", "transfer_partner", "transfer_reason",
     "possible_transfer", "possible_transfer_reason", "manual_edit", "original",
-    "income_owner",
+    "income_owner", "card_payment",
 }
 
 
@@ -183,6 +183,8 @@ def raw_transaction(row, path="", file=None):
     text(_require(row.get("currency"), path + ".currency", file), path + ".currency", file,
          pattern=CURRENCY, name="ISO 4217 currency code")
     one_of(row.get("kind", "normal"), KIND_VALUES, path + ".kind", file)
+    if row.get("card_payment") is not None:
+        flag(row["card_payment"], path + ".card_payment", file)
     if row.get("fx_rate") is not None:
         rate = number(row["fx_rate"], path + ".fx_rate", file)
         if rate <= 0:

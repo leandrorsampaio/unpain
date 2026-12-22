@@ -198,6 +198,8 @@ def parse(path, cfg, with_stats=False):
         }
         if cfg.get("account_column"):
             txn["account"] = get("account")
+        if _is_card_payment(row, col, cfg):
+            txn["card_payment"] = True
         out.append(txn)
     # Before the per-row refusal below: a whole file in the other decimal style deserves
     # the message that says so, not one that calls every amount unreadable.
@@ -228,6 +230,21 @@ def parse(path, cfg, with_stats=False):
     stats = {"skipped": len(skipped_dates), "skipped_samples": skipped_dates[:3],
              "anchors": captured_anchors, "period": _statement_period(rows[:header_idx], cfg)}
     return (out, stats) if with_stats else out
+
+
+def _is_card_payment(row, col, cfg):
+    """Does the bank itself say this row is a shop charging or refunding a card?
+
+    Such a row is never one side of a transfer between our own accounts, which is what
+    `transfers` uses it for. `unless` names the exception a bank files under the same
+    type: cash from a machine, which is our own money moving.
+    """
+    def listed(where):
+        index = col.get((where or {}).get("column"))
+        return index is not None and index < len(row) and str(row[index]).strip() in where["values"]
+
+    declared = cfg.get("card_payment")
+    return listed(declared) and not listed(declared.get("unless"))
 
 
 # A trailing ",dd" is a decimal comma; a trailing ".dd" with no later comma is a

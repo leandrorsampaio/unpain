@@ -260,5 +260,36 @@ assert store.decisions(2025)["cross-out#1"]["kind"] == "internal-transfer", \
     "and must leave the near year untouched"
 store.save_months_state(2026, {})
 
+# A shop charging or refunding a card is not our own money moving, however well it fits.
+# A lottery ticket and an unrelated 10 EUR refund were paired and both left the totals.
+def card_pair(**flag):
+    ledger.write_text("".join(json.dumps(r) + "\n" for r in (
+        txn("ticket#1", ACCOUNT_A, -10.00, "2025-05-03", "Lottery"),
+        dict(txn("refund#1", ACCOUNT_B, 10.00, "2025-05-06", "Shop"), **flag))), encoding="utf-8")
+
+
+def kinds():
+    transfers.mark_internal(2025)
+    return {t["id"]: t["kind"] for t in store.effective_year(2025) if t["id"] in ("ticket#1", "refund#1")}
+
+
+store.save_decisions(2025, {})
+card_pair(card_payment=True)
+assert set(kinds().values()) == {"normal"}, "a card refund must not be paired"
+
+# A pair made before the row was known to be a card payment is released, both sides.
+card_pair()
+assert set(kinds().values()) == {"internal-transfer"}, "without the flag the amounts still match"
+marked = [json.loads(line) for line in ledger.read_text(encoding="utf-8").splitlines()]
+for row in marked:
+    if row["id"] == "refund#1":
+        row["card_payment"] = True
+ledger.write_text("".join(json.dumps(r) + "\n" for r in marked), encoding="utf-8")
+assert set(kinds().values()) == {"normal"}, "both sides must return to the totals"
+
+# A person who confirmed the pair outranks detection.
+store.save_decisions(2025, {i: {"kind": "internal-transfer"} for i in ("ticket#1", "refund#1")})
+assert set(kinds().values()) == {"internal-transfer"}, "a human verdict stands"
+
 shutil.rmtree(root, ignore_errors=True)
 print("Transfer review endpoints passed")

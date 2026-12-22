@@ -1,0 +1,40 @@
+{
+  "name": "trade-republic-export",
+  "signature": [
+    "datetime",
+    "type",
+    "asset_class",
+    "amount",
+    "transaction_id",
+    "mcc_code"
+  ],
+  "delimiter": ",",
+  "decimal": "dot",
+  "date_format": "%Y-%m-%d",
+  "_note": "Trade Republic transaction export (CSV). It carries no balances. 'fee' and 'tax' are separate columns that the parser does not add to 'amount': card payments have neither, but interest, dividends and trades are read gross. For a balance-proven import use the PDF statement and scripts/trade_republic.",
+  "columns": {
+    "date": "date",
+    "amount": "amount",
+    "currency": "currency",
+    "counterparty": "name",
+    "purpose": "description",
+    "iban": "counterparty_iban"
+  },
+  "card_payment": {
+    "column": "type",
+    "values": [
+      "CARD_TRANSACTION",
+      "CARD_TRANSACTION_INTERNATIONAL"
+    ],
+    "unless": {
+      "column": "mcc_code",
+      "values": [
+        "6010",
+        "6011"
+      ]
+    }
+  },
+  "verification_status": "verified-real",
+  "verified_at": "2026-12-22",
+  "fixture": "trade-republic-export"
+}

@@ -227,6 +227,7 @@ def _ingest_file(path, account_id, accounts):
             "purpose": r["purpose"],
             "counterparty_iban": r.get("counterparty_iban", ""),
             "force_review": r.get("force_review", False),
+            **({"card_payment": True} if r.get("card_payment") else {}),
             "kind": "normal",
             "source": {"file": path.name, "format": cfg["name"]},
         }
@@ -363,6 +364,7 @@ def ingest_upload(path, account_id, source_stem, original_name=None, admission=N
             "purpose": r["purpose"],
             "counterparty_iban": r.get("counterparty_iban", ""),
             "force_review": r.get("force_review", False),
+            **({"card_payment": True} if r.get("card_payment") else {}),
             "kind": "normal",
             "source": {"file": original_name or path.name, "format": cfg["name"], "upload": source_stem},
         }

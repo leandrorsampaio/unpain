@@ -141,6 +141,21 @@ FIXTURES = {
                    ("2026-03-05", 2500.00, "EUR", "ARBEITGEBER GMBH")],
         "amount_column": 3,
     },
+    "trade-republic-export": {
+        "delimiter": ",",
+        "rows": [
+            ["datetime", "date", "type", "asset_class", "name", "amount", "fee", "tax", "currency",
+             "description", "transaction_id", "counterparty_iban", "mcc_code"],
+            ["2026-03-04T09:00:00Z", "2026-03-04", "CARD_TRANSACTION", "", "SUPERMARKT GMBH",
+             "-1234.560000", "", "", "EUR", "TR Card Transaction", "id-0001", "", "5411"],
+            ["2026-03-05T09:00:00Z", "2026-03-05", "TRANSFER_INBOUND", "", "ARBEITGEBER GMBH",
+             "2500.000000", "", "", "EUR", "Gehalt", "id-0002", IBAN, ""],
+        ],
+        "expect": [("2026-03-04", -1234.56, "EUR", "SUPERMARKT GMBH"),
+                   ("2026-03-05", 2500.00, "EUR", "ARBEITGEBER GMBH")],
+        "amount_column": 5,
+        "date_column": 1,
+    },
     "nubank-conta": {
         "delimiter": ",",
         "rows": [
@@ -339,6 +354,20 @@ wrong_total[-1][6] = "9.999,99"
 refuses(wrong_total, "the printed Saldo must match the rows read", ";")
 check("and the honest one still parses",
       len(parse(write("card-ok.csv", card["rows"], delimiter=";"))) == 2)
+
+
+# ---------------------------------------------------------------------------
+print("== a card payment is recognised by what the bank calls it")
+tr = FIXTURES["trade-republic-export"]
+kinds = [list(r) for r in tr["rows"]]
+cash = list(kinds[1])
+cash[-1] = "6011"
+kinds.append(cash)
+rows = parse(write("card-kinds.csv", kinds, delimiter=","))
+check("a shop purchase is a card payment", rows[0].get("card_payment") is True, str(rows[0]))
+check("an incoming transfer is not", "card_payment" not in rows[1], str(rows[1]))
+check("cash from a machine is not, it is our own money moving",
+      "card_payment" not in rows[2], str(rows[2]))
 
 
 # Anti-shrink guard: exact count at implementation time. May only ever be RAISED

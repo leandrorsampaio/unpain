@@ -8,6 +8,17 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- **Trade Republic CSV.** The Ingest page reads the transaction export of Trade Republic.
+
+### Fixed
+
+- **A card payment is no longer taken for a transfer.** A shop refund and an unrelated payment of the
+  same amount, on two accounts of one person, were paired as "money moved between your own accounts"
+  and left the totals. Imports now remember which rows are card payments, where the bank's file says
+  so (Trade Republic CSV), and transfer detection skips them.
+
 ## [1.7.0] - 2026-12-22
 
 The assistant release. You can connect your own AI assistant to UnPAIN and ask about your money. It

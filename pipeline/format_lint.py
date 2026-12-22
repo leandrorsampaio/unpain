@@ -33,7 +33,7 @@ VERIFICATION_STATUSES = ("verified-real", "verified-sanitized", "best-guess")
 
 TOP_LEVEL_FIELDS = {
     "name", "signature", "delimiter", "decimal", "date_format", "columns", "currency",
-    "sign", "account_column", "balance_row", "statement_total", "statement_period",
+    "sign", "account_column", "balance_row", "statement_total", "statement_period", "card_payment",
     "verification_status", "verified_at", "fixture", "_note",
 }
 COLUMN_KEYS = {"date", "amount", "amount_debit", "amount_credit", "currency",
@@ -145,6 +145,24 @@ def lint_manifest(manifest, file, *, require_fixture=True):
         if block == "statement_total" and not isinstance(value.get("amount_column"), int):
             _problem(problems, file, "statement_total.amount_column",
                      "must be a column index, so the stated total is read from a known column")
+
+    declared = manifest.get("card_payment")
+    if declared is not None:
+        blocks = [("card_payment", declared)]
+        if isinstance(declared, dict) and "unless" in declared:
+            blocks.append(("card_payment.unless", declared["unless"]))
+        for block, value in blocks:
+            if not isinstance(value, dict):
+                _problem(problems, file, block, "must be an object")
+                continue
+            # A column the signature does not promise could be missing from a file, and then
+            # every card payment in it would silently count as an ordinary row.
+            if value.get("column") not in (signature if isinstance(signature, list) else []):
+                _problem(problems, file, "%s.column" % block, "must be one of the signature's columns")
+            values = value.get("values")
+            if not isinstance(values, list) or not values \
+                    or not all(isinstance(item, str) and item for item in values):
+                _problem(problems, file, "%s.values" % block, "must list the texts to look for")
 
     status = manifest.get("verification_status")
     if status is None:

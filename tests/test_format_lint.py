@@ -98,7 +98,7 @@ def problems(patch=None, drop=()):
 print("== the shipped catalogue is valid")
 report = format_lint.lint()
 check("every checked-in manifest lints clean", report["ok"], "\n  ".join(report["problems"][:6]))
-check("and there are as many as the format matrix covers", report["manifests"] == 10,
+check("and there are as many as the format matrix covers", report["manifests"] == 11,
       str(report["manifests"]))
 check("a valid manifest produces no problems", problems() == [], str(problems()))
 
@@ -137,6 +137,14 @@ CASES = [
     ("a statement_total with no amount column", {"statement_total": {"match": "Saldo"}}, (),
      "statement_total.amount_column"),
     ("a balance_row that is not an object", {"balance_row": "Kontostand"}, (), "balance_row"),
+    ("a card_payment that is not an object", {"card_payment": "Karte"}, (), "card_payment"),
+    ("a card_payment column the signature does not promise",
+     {"card_payment": {"column": "Art", "values": ["Karte"]}}, (), "card_payment.column"),
+    ("a card_payment that looks for nothing",
+     {"card_payment": {"column": "Betrag", "values": []}}, (), "card_payment.values"),
+    ("a card_payment exception that looks for nothing",
+     {"card_payment": {"column": "Betrag", "values": ["x"], "unless": {"column": "Betrag"}}}, (),
+     "card_payment.unless.values"),
 ]
 for label, patch, drop, field in CASES:
     found = problems(patch, drop)
