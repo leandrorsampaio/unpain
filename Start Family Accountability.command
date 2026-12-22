@@ -10,6 +10,17 @@ LOG_FILE="${TMPDIR:-/tmp}/family-accountability-server.log"
 
 cd "$PROJECT_DIR" || exit 1
 : >"$LOG_FILE"
+
+# Your data can live outside this folder: .data-folder (gitignored) holds its path. A path that
+# is gone stops here, because starting anyway would offer to set up a new, empty household.
+if [[ -z "$FA_ROOT" && -f .data-folder ]]; then
+  export FA_ROOT="$(cat .data-folder)"
+fi
+if [[ -n "$FA_ROOT" && ! -d "$FA_ROOT" ]]; then
+  osascript -e "display dialog \"The data folder does not exist:\n${FA_ROOT}\" with title \"Family Accountability\" buttons {\"OK\"} default button \"OK\" with icon stop"
+  exit 1
+fi
+
 git config core.hooksPath .githooks >>"$LOG_FILE" 2>&1
 
 if [[ ! -x ".venv/bin/uvicorn" ]]; then

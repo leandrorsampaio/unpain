@@ -6,6 +6,9 @@ feedback/
 rules/
 /config.json
 
+# where the data lives, when it is not in this folder (read by the launchers)
+/.data-folder
+
 # --- environment ---
 .venv/
 __pycache__/

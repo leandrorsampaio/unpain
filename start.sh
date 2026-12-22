@@ -21,6 +21,17 @@ for arg in "$@"; do
   esac
 done
 
+# Your data can live outside this folder: .data-folder (gitignored) holds its path. A path that
+# is gone stops here, because starting anyway would offer to set up a new, empty household.
+if [ -z "$FA_ROOT" ] && [ -f .data-folder ]; then
+  FA_ROOT="$(cat .data-folder)"
+  export FA_ROOT
+fi
+if [ "$DEMO" != "1" ] && [ -n "$FA_ROOT" ] && [ ! -d "$FA_ROOT" ]; then
+  echo "The data folder does not exist: $FA_ROOT (set in .data-folder or FA_ROOT)" >&2
+  exit 1
+fi
+
 if [ "$DEMO" = "1" ]; then
   export FA_ROOT="$PWD/demo"
   echo "Seeding isolated demo data in ./demo (your real data is never touched)…"

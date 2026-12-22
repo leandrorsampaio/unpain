@@ -72,6 +72,9 @@ one in `build.py` breaks a download button. Those links only resolve once a rele
 
 ## Commands
 
+- **Where the data is**: this folder, unless `.data-folder` (gitignored) names another. The launchers read
+  it; for anything run by hand, set it first: `export FA_ROOT="$(cat .data-folder)"`. If you do not, the
+  commands below see an empty household. Do not export it for tests, which make their own sandbox.
 - Run server: `.venv/bin/uvicorn app.server:app --port 8765`
 - CLI: `.venv/bin/python -m pipeline.cli ingest|status|summary|settle|tax|fx-update`
 - Read-only data audit: `.venv/bin/python -m pipeline.cli doctor [year]`

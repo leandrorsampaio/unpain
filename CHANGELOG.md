@@ -8,6 +8,11 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- **Your data can live in its own folder.** Write the path in a file with the name `.data-folder`, and
+  `start.sh` and the macOS launcher use that folder. If the folder is missing, they stop and say so.
+
 A review of the math. Settlement, totals, tax, and balances were correct and do not change. The
 errors were around them: on one page, in some imports, and in estimates.
 
