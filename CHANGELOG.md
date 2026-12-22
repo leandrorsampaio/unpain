@@ -8,6 +8,15 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.7.0] - 2026-12-22
+
+The assistant release. You can connect your own AI assistant to UnPAIN and ask about your money. It
+is off until you turn it on, and it can only suggest changes: you approve each one.
+
+This release also has the results of a review of the math. Settlement, totals, tax, and balances
+were correct and do not change. The errors were around them: on one page, in some imports, and in
+estimates. Release notes for someone arriving cold: [docs/RELEASE-1.7.0.md](docs/RELEASE-1.7.0.md).
+
 ### Added
 
 - **Use UnPAIN with your AI assistant.** Connect Claude Desktop, Claude Code, or another app that
@@ -19,9 +28,6 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   reject it.
 - **Your data can live in its own folder.** Write the path in a file with the name `.data-folder`, and
   `start.sh` and the macOS launcher use that folder. If the folder is missing, they stop and say so.
-
-A review of the math. Settlement, totals, tax, and balances were correct and do not change. The
-errors were around them: on one page, in some imports, and in estimates.
 
 ### Fixed
 
@@ -44,6 +50,8 @@ errors were around them: on one page, in some imports, and in estimates.
   are now recognized. One yearly payment no longer counts as a monthly cost.
 - **Smaller fixes.** Net worth uses the same rounding as all other conversions. The ratio slider
   opens at 0 % when the ratio is 0 %. Spread year costs reach every month that has passed.
+- **A test failed now and then for no reason.** It damaged a random byte of a backup, and sometimes
+  that byte did not matter. The check for damaged backups was correct and did not change.
 
 ## [1.6.0] - 2026-10-11
 

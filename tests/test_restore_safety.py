@@ -148,9 +148,15 @@ must_reject("two paths that differ only in case", colliding.getvalue(), "duplica
 print("== archives that are damaged or hostile")
 must_reject("something that is not a zip at all", b"not a zip", "not-a-zip")
 
-corrupt = bytearray(GOOD)
-corrupt[len(corrupt) // 2] ^= 0xFF          # flip a byte in the compressed data
-must_reject("an archive whose contents fail their checksum", bytes(corrupt))
+# Stored, not compressed, and the damage is inside the contents by construction. Flipping the
+# middle byte of a real backup sometimes hit a timestamp in a header: the contents were intact,
+# accepting them was right, and this check failed now and then for no reason.
+stored = io.BytesIO()
+with zipfile.ZipFile(stored, "w", zipfile.ZIP_STORED) as archive:
+    archive.writestr("data/accounts.json", '{"note": "intact"}')
+corrupt = stored.getvalue().replace(b"intact", b"intbct")
+check("the damage is really in the archive", corrupt != stored.getvalue())
+must_reject("an archive whose contents fail their checksum", corrupt, "corrupt-entry")
 
 bomb = io.BytesIO()
 with zipfile.ZipFile(bomb, "w", zipfile.ZIP_DEFLATED) as archive:
